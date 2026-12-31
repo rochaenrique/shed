@@ -23,7 +23,10 @@ import { PlacesField, WhenField } from "./task-editor";
 import { ProjectList, TaskList } from "./task-list";
 import { ProjectLinksLines } from "./project-links";
 import type { Exam, ProjectLinks } from "@/core/project-link";
-import { useKeymap, useSearchMode, useSelection } from "./use-stores";
+import { useKeymap, useSearchMode, useSelection, useSwitch } from "./use-stores";
+import { progressInTasks } from "@/logic/switches";
+import { rowMarksOf, type RowMarks } from "@/logic/steps";
+import { RowMarksSwitch, RowRing, RowSays, tint } from "./steps";
 import { useDraftText } from "./use-draft-text";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { LogEntry } from "@/core/log";
@@ -341,6 +344,8 @@ export function WorkPanel({
     moveCursor(to);
     setFocusId(to);
   };
+  const showFar = useSwitch(progressInTasks);
+  const farOf = useMemo(() => (showFar ? rowMarksOf(inputs, null, log ?? []) : () => null), [showFar, inputs, log]);
   const restoreDismissed = (ids: string[]) => update((d) => restoreRemoved(d, ids));
 
   return (
@@ -361,6 +366,7 @@ export function WorkPanel({
               {showDone ? <Eye /> : <EyeOff />}
               {!showDone && doneRows.size > 0 && doneRows.size}
             </Button>
+            <RowMarksSwitch of={progressInTasks} id="progress-tasks" />
             <Button size="icon-xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} aria-label="Text" onClick={() => setAsText((v) => !v)} title="View and edit work as text">
               <FileText />
             </Button>
@@ -422,6 +428,7 @@ export function WorkPanel({
                 renaming={renaming === w.id}
                 onRenaming={setRenaming}
                 marked={!!multi?.has(w.id)}
+                far={showFar && !row.isParent ? JSON.stringify(farOf(w.id)) : ""}
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
                 collapsed={folded(w.id)}
                 detailsOpen={details.has(w.id)}
@@ -497,6 +504,7 @@ const WorkRow = memo(function WorkRow({
   onRenaming,
   marked,
   movedTo,
+  far: farText,
   collapsed,
   detailsOpen,
   nextBlock,
@@ -524,6 +532,8 @@ const WorkRow = memo(function WorkRow({
   onDropTask,
 }: {
   w: Work;
+  /** how far it is (logic/steps.ts RowMarks), as text so a row draws again only when it changes; "" with it hidden */
+  far: string;
   /** it matches the search in this view (view-find.tsx) */
   found: boolean;
   projectHeader: boolean;
@@ -653,6 +663,8 @@ const WorkRow = memo(function WorkRow({
     if (back) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-work-name="${w.id}"]`)?.focus());
   };
   const ownTime = isParent ? ownTimeText(w) : null;
+  const far = farText ? (JSON.parse(farText) as RowMarks | null) : null;
+  const behind = tint(far);
   const extras = [w.notes && "notes", w.link && "a link"].filter(Boolean).join(" and ");
   return (
               <div className="flex flex-col">
@@ -662,8 +674,8 @@ const WorkRow = memo(function WorkRow({
                   </div>
                 )}
                 <div
-                  className={cn("group relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", marked && "bg-muted/60", selected && "bg-muted/60 ring-1 ring-primary/50", drop === "inside" && "ring-1 ring-sky-400")}
-                  style={{ paddingLeft: depth * 16 }}
+                  className={cn(behind.className, "group group/row relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", marked && "bg-muted/60", selected && "bg-muted/60 ring-1 ring-primary/50", drop === "inside" && "ring-1 ring-sky-400")}
+                  style={{ paddingLeft: depth * 16, ...behind.style }}
                   data-selected={marked || selected || undefined}
                   // a row of the selected set keeps the set when focus comes to it (Shift+arrows move focus there)
                   // so does the row the cursor moved to with Ctrl+arrows
@@ -738,6 +750,8 @@ const WorkRow = memo(function WorkRow({
                       <span className="size-2 rounded-full" style={{ background: w.color }} />
                     </span>
                   )}
+                  <RowRing marks={far} />
+                  <RowSays marks={far} />
                   {renaming ? (
                     <Input
                       data-work-name={w.id}

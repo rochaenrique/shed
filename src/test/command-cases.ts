@@ -42,6 +42,10 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "timer-share": { run: ["plan-days-list", "timer-start", "timer-add-2", "timer-both"] },
   "timer-timeline-off": { run: ["timer-timeline-on"] },
   "day-percent-off": { run: ["day-percent-on"] },
+  "progress-today-on": { run: ["progress-today-off"] },
+  "progress-tasks-on": { run: ["progress-tasks-off"] },
+  // a bar on it first
+  ...Object.fromEntries(["mark", "next", "again", "clear"].map((x) => [`task-step-${x}`, { run: ["task-step-bar"] }])),
   "day-sort-best": { run: ["day-sort-priority"] },
   "far-days-auto": { run: ["far-days-off"] },
   "graph-follow-on": { run: ["graph-follow-off"] },

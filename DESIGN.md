@@ -450,6 +450,19 @@ A project can show its progress as a picture that moves. The first is a **car**:
 - **The drawing** (`lib/garage/`) is WebGL 2 with no library, in a worker of its own, so it never holds up typing or planning. All of it is made in code: the parts of the car, the room and the mechanic (`car.ts`, `engine.ts`, `room.ts`, `mechanic.ts`, about 2 s once), and where everything is at a moment of the story, a function of time only (`story.ts`, `acting.ts`, `world.ts`). One board is drawn and copied to each place that shows the same project; one place plays (`firstOf`) and the others hold their picture: the large view, then one with something logged to play, one after the other, then the largest in sight.
 - **What it costs:** nothing until a picture shows (Focus, Pomodoro, a project's panel, the corner): the worker starts with the first picture and ends a minute after the last closes. 60 pictures a second while something moves or in the large view, 24 while the mechanic works between steps, 12 on a break or with the window behind others, none when it can't be seen, or on a break with the window behind others. On a slow machine the picture gets coarser while it moves, and sharp again when it needs few pictures. With less motion asked of the system it stands still. Without WebGL 2 or a canvas in a worker, the line of text says so.
 
+### 8.12 Progress you mark yourself
+
+User, 31 Dec 2026. "I stopped at slide 30" went into the notes; now it is a mark on the task. It means nothing to the planner (a test compares the model with and without it): the plan goes by time.
+
+- **One kind of thing** (`Work.steps`, `core/steps.ts`): a checklist whose items can each have a bar with a maximum; a bar alone is a list of one. The list is in the plan; how far each item is is a `step` entry in the log, with its time, so every tick and move can be read back as a pace. An older app skips log entries it doesn't know.
+- **In the panel:** type an item and Enter ("Slides 0/40" is a bar), or press the slider button for a bar in one press. A length that counts something ("40 slides × 3m") gives the bar its name and maximum, and the bar follows it (`counted`). Items are renamed in place, dragged or moved with Alt+↑↓. An item's id comes from its name, so one taken off and added again finds its marks.
+- **Everything ticked** offers to finish the task and never does it. A finished task shows complete; the marks stay as they were, for Undo.
+- **After Done or Stop** (`stepsToAsk`): one line above the day for ten minutes, "Slides 30 of 40 +1 +5 +10", and the next items to tick. It is read from the log alone, so it follows a check-in made anywhere. After three check-ins with nothing marked it stops asking and the ring turns grey, until the next mark.
+- **Repeating:** a list starts again with each occurrence, a single bar carries on through all of them; a switch turns either (`again`).
+- **On rows** (`rowMarksOf`, `row-tint`): the ring of what is marked, and the time done as a light tint in the project's colour, stronger under the pointer, with "time 50% · marked 20%". Items count the same in the ring, or by their time once each has one. In Today, Focus and the small window (`progressInToday`) and in Tasks (`progressInTasks`), each with a ring button in the view. Not on calendar blocks, nor in the task picker.
+- **Text:** `checklist: Slides (0/40, 2h), Exercises, "Read, twice" (30m)`, and `checklist starts: again` or `where it was` when it isn't the usual.
+- `task-step-mark` takes what a person would type: 30, +5, 60%, "slides 12", an item's name, all.
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|

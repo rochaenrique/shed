@@ -18,6 +18,8 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { useNow, useToday } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
+import { StepsSection } from "./steps";
+import { stepsOwner } from "@/logic/steps";
 import { MovedParts, StartNow, WaitingNote } from "./waiting-note";
 import type { PlannedBlock } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
@@ -365,6 +367,8 @@ export function TaskEditor(p: {
       const x = d.work.find((y) => y.id === workId);
       if (x) fn(x);
     }, key);
+  // its checklist: on the repeating task, for an occurrence of it
+  const listed = isParent && !w?.steps ? undefined : stepsOwner(inputs.work, workId);
   // an open panel makes its task the selected one (commands on "the task", selection.ts)
   useEffect(() => {
     if (w) selectTask(w.id);
@@ -511,6 +515,26 @@ export function TaskEditor(p: {
         {!w?.reminder && (
           <Section label="Where it ended up">
             <WhereItEndedUp blocks={t.blocks} today={today} onShowDay={p.onShowDay} />
+          </Section>
+        )}
+
+        {listed && !summed && (!done || listed.steps) && (
+          <Section label="Checklist">
+            <StepsSection
+              w={listed}
+              id={workId}
+              inputs={inputs}
+              log={p.log}
+              record={p.record}
+              today={today}
+              color={t.color}
+              set={(fn, key) =>
+                p.update((d) => {
+                  const x = d.work.find((y) => y.id === listed.id);
+                  if (x) fn(x);
+                }, key)
+              }
+            />
           </Section>
         )}
 

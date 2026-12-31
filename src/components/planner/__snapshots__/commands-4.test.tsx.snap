@@ -1,20 +1,14 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`what each command does > animation-moves-live 1`] = `
+exports[`what each command does > animation-corner-off 1`] = `
 [
-  "device.shed.progressOnLog: – → off",
+  "device.shed.progressInCorner: – → off",
 ]
 `;
 
-exports[`what each command does > animation-pomodoro-on 1`] = `
+exports[`what each command does > animation-focus-on 1`] = `
 [
-  "device.shed.progressInPomodoro: off → gone",
-]
-`;
-
-exports[`what each command does > animation-show-day 1`] = `
-[
-  "device.shed.progressShows: admin → gone",
+  "device.shed.progressInFocus: off → gone",
 ]
 `;
 
@@ -38,7 +32,7 @@ exports[`what each command does > backlog-looked 1`] = `
 ]
 `;
 
-exports[`what each command does > block-skip 1`] = `
+exports[`what each command does > block-done 1`] = `
 [
   "versions.count: 1 → 2",
   "log (order): log-0 log-1 → log-0 log-1 id-1",
@@ -47,31 +41,63 @@ exports[`what each command does > block-skip 1`] = `
   "log.id-1.kind: – → "checkin"",
   "log.id-1.workId: – → "proposal"",
   "log.id-1.date: – → "2026-12-09"",
-  "log.id-1.hours: – → 0",
+  "log.id-1.hours: – → 2.25",
   "log.id-1.block: – → "11:00"",
-  "log.id-1.outcome: – → "skipped"",
-  "log.id-1.until: – → "13:15"",
+  "log.id-1.outcome: – → "done"",
+  "log.id-1.free: – → true",
   "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
 ]
 `;
 
-exports[`what each command does > block-skip, nothing selected 1`] = `
+exports[`what each command does > block-done, nothing selected 1`] = `
 [
   "versions.count: 1 → 2",
   "log (order): log-0 log-1 → log-0 log-1 id-1",
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
-  "shows.headings: ["Projects"] → ["Today Dec 9","Skipped","Catch up"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Completed","Catch up"]",
   "plan.replanFrom: – → "2026-12-09"",
   "log.id-1.id: – → "id-1"",
   "log.id-1.kind: – → "checkin"",
   "log.id-1.workId: – → "proposal"",
   "log.id-1.date: – → "2026-12-09"",
-  "log.id-1.hours: – → 0",
+  "log.id-1.hours: – → 2.25",
   "log.id-1.block: – → "11:00"",
-  "log.id-1.outcome: – → "skipped"",
-  "log.id-1.until: – → "13:15"",
+  "log.id-1.outcome: – → "done"",
+  "log.id-1.free: – → true",
   "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
+]
+`;
+
+exports[`what each command does > block-shorter 1`] = `
+[
+  "plan.locks: [{"workId":"super","date":"2026-12-09","hours":1.25,"start":"20:00"}] → [{"workId":"super","date":"2026-12-09","hours":1.25,"start":"20:00"},{"workId":"proposal","date":"2026-12-09","hours":2,"start":"11:00"},{"workId":"proposal","date":"2026-12-09","hours":0}]",
+  "versions.count: 1 → 2",
+  "app.selection.block.end: 795 → 780",
+  "shows.said: [] → ["Grant proposal: 11:00–13:00, 15m shorter.Undo"]",
+  "plan.replanFrom: – → "2026-12-09"",
+]
+`;
+
+exports[`what each command does > block-shorter, nothing selected 1`] = `
+[
+  "plan.locks: [{"workId":"super","date":"2026-12-09","hours":1.25,"start":"20:00"}] → [{"workId":"super","date":"2026-12-09","hours":1.25,"start":"20:00"},{"workId":"proposal","date":"2026-12-09","hours":2,"start":"11:00"},{"workId":"proposal","date":"2026-12-09","hours":0}]",
+  "versions.count: 1 → 2",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.said: [] → ["Grant proposal: 11:00–13:00, 15m shorter.Undo"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+  "plan.replanFrom: – → "2026-12-09"",
+]
+`;
+
+exports[`what each command does > branches 1`] = `
+[
+  "app.layout.root: ["*[tasks]","[week] timeline graph","[selection]"] → ["*tasks [branches]","[week] timeline graph","[selection]"]",
+  "app.layout.kept: sum 471568627 → sum 497631187",
+  "shows.headings: ["Projects"] → ["Branches"]",
 ]
 `;
 
@@ -101,82 +127,111 @@ exports[`what each command does > dates-month-pick 1`] = `
 ]
 `;
 
-exports[`what each command does > day-finish 1`] = `
+exports[`what each command does > day-add 1`] = `
 [
-  "versions.count: 2 → 3",
-  "log (order): log-0 log-1 → log-0 log-1 id-2 id-3",
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
-  "shows.headings: ["Projects"] → ["Today Dec 9","Also today","Done today","Catch up"]",
-  "plan.replanFrom: – → "2026-12-09"",
-  "log.id-2.id: – → "id-2"",
-  "log.id-2.kind: – → "checkin"",
-  "log.id-2.workId: – → "proposal"",
-  "log.id-2.date: – → "2026-12-09"",
-  "log.id-2.hours: – → 3.75",
-  "log.id-2.block: – → "s:0011r4k"",
-  "log.id-2.outcome: – → "done"",
-  "log.id-2.free: – → true",
-  "log.id-3.id: – → "id-3"",
-  "log.id-3.kind: – → "done"",
-  "log.id-3.workId: – → "proposal"",
-  "log.id-3.date: – → "2026-12-09"",
-  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
+  "shows.focus: "nothing" → "input “Task to add”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
 ]
 `;
 
-exports[`what each command does > day-keep-off 1`] = `
+exports[`what each command does > day-down 1`] = `
 [
-  "plan.keepHours: true → gone",
-  "versions.count: 2 → 3",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Also today","Catch up"]",
 ]
 `;
 
-exports[`what each command does > day-list 1`] = `
+exports[`what each command does > day-have 1`] = `
+[
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.focus: "nothing" → "input “Time I have”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Also today","Catch up"]",
+]
+`;
+
+exports[`what each command does > day-hours 1`] = `
 [
   "shows.dialogs: [] → ["dialog “How long will you work today, from now?”"]",
   "shows.focus: "nothing" → "input “3h”"",
 ]
 `;
 
-exports[`what each command does > day-percent-on 1`] = `
-[
-  "device.shed.listPercents: – → on",
-]
-`;
-
-exports[`what each command does > day-risk-hours 1`] = `
+exports[`what each command does > day-risk-leave 1`] = `
 [
   "shows.said: [] → ["No deadline is at risk today."]",
 ]
 `;
 
-exports[`what each command does > event-copy-routine 1`] = `
+exports[`what each command does > day-sort-priority 1`] = `
 [
-  "app.layout.now: "plan" → "setup"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[routine] calendar events markers routines text places plan-settings","[selection]"]",
-  "shows.headings: ["Projects"] → []",
+  "device.shed.listSort: – → priority",
 ]
 `;
 
-exports[`what each command does > event-copy-routine, nothing selected 1`] = `
+exports[`what each command does > example-daily 1`] = `
 [
-  "app.layout.now: "plan" → "setup"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[routine] calendar events markers routines text places plan-settings","[selection]"]",
-  "shows.headings: ["Projects"] → []",
+  "plan.name: "Test days" → "This week (daily loop)"",
+  "plan.horizon.end: "2026-12-20" → "2026-12-13"",
+  "plan.events (order): standup gym calc → standup gym",
+  "plan.events.calc.id: "calc" → gone",
+  "plan.events.calc.title: "Calculus" → gone",
+  "plan.events.calc.category: "class" → gone",
+  "plan.events.calc.start: "09:00" → gone",
+  "plan.events.calc.end: "11:00" → gone",
+  "plan.events.calc.weekdays: [1,2] → gone",
+  "plan.events.calc.generates: [{"name":"prep","hours":0.25,"from":-1,"to":-1,"when":"evening"},{"name":"review","hours":1.25,"min":0.5,"max":2,"from":0,"to":2}] → gone",
+  "plan.markers (order): pregame → gone",
+  "plan.markers.pregame.id: "pregame" → gone",
+  "plan.markers.pregame.date: "2026-12-16" → gone",
+  "plan.markers.pregame.title: "Prac Ágiles Pregame due" → gone",
+  "plan.markers.pregame.kind: "deadline" → gone",
+  "plan.reminders (order): r-pregame → gone",
+  "plan.reminders.r-pregame.id: "r-pregame" → gone",
+  "plan.reminders.r-pregame.on: "pregame" → gone",
+  "plan.reminders.r-pregame.offsets: [14,2,0] → gone",
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank course reading",
+  "plan.work.letters.id: "letters" → gone",
+  "plan.work.letters.parent: "admin" → gone",
+  "plan.work.letters.name: "Send the letters" → gone",
+  "plan.work.letters.color: "#fbbf24" → gone",
+  "plan.work.letters.after: ["taxes"] → gone",
+  "plan.work.letters.demand.kind: "fixed" → gone",
+  "plan.work.letters.demand.hours: 1 → gone",
+  "plan.work.plants.id: "plants" → gone",
+  "plan.work.plants.name: "Water the plants" → gone",
+  "plan.work.plants.color: "#a3e635" → gone",
+  "plan.work.plants.repeat.every: 3 → gone",
+  "plan.work.plants.demand.kind: "fixed" → gone",
+  "plan.work.plants.demand.hours: 0.5 → gone",
+  "plan.work.cal.id: "cal" → gone",
+  "plan.work.cal.name: "Contar calorías" → gone",
+  "plan.work.cal.color: "#a3a3a3" → gone",
+  "plan.work.cal.reminder.minutes: 5 → gone",
+  "plan.work.cal.repeat.every: 7 → gone",
+  "plan.work.cal.repeat.window: 0 → gone",
+  "plan.work.cal.repeat.weekdays: [0,1,2,3,4,5,6] → gone",
+  "plan.work.cal.demand.kind: "fixed" → gone",
+  "plan.work.cal.demand.hours: 0 → gone",
+  "versions.count: 1 → 2",
+  "plan.markers: – → []",
+  "plan.reminders: – → []",
 ]
 `;
 
-exports[`what each command does > example-markers 1`] = `
+exports[`what each command does > example-finals 1`] = `
 [
-  "plan: 166 lines, sum -1936194027",
+  "plan: 199 lines, sum -1572941954",
   "versions.count: 1 → 2",
 ]
 `;
 
-exports[`what each command does > example-overload 1`] = `
+exports[`what each command does > example-semester 1`] = `
 [
-  "plan: 157 lines, sum -633698895",
+  "plan: 259 lines, sum -2100464936",
   "versions.count: 1 → 2",
 ]
 `;
@@ -194,12 +249,12 @@ exports[`what each command does > find-in-view 1`] = `
 ]
 `;
 
-exports[`what each command does > garage-story 1`] = `
+exports[`what each command does > garage-open 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Garage of Admin”"]",
   "shows.focus: "nothing" → "dialog “Garage of Admin”"",
   "app.garage.project: – → "admin"",
-  "app.garage.asked: – → "story"",
+  "app.garage.asked: – → null",
 ]
 `;
 
@@ -212,10 +267,9 @@ exports[`what each command does > give-skip 1`] = `
 ]
 `;
 
-exports[`what each command does > ics 1`] = `
+exports[`what each command does > import 1`] = `
 [
-  "shows.dialogs: [] → ["dialog “Send to your calendar”"]",
-  "shows.focus: "nothing" → "input “”"",
+  "outside: [] → ["asks for a file (application/json,.json,.shed)"]",
 ]
 `;
 
@@ -339,35 +393,7 @@ exports[`what each command does > list-delete 1`] = `
 
 exports[`what each command does > list-delete, nothing selected 1`] = `[]`;
 
-exports[`what each command does > marks-follow-off 1`] = `
-[
-  "device.shed.marksFollow: on → gone",
-]
-`;
-
-exports[`what each command does > marks-follow-off, nothing selected 1`] = `[]`;
-
-exports[`what each command does > marks-next 1`] = `
-[
-  "app.selection.marks: null → gone",
-  "app.selection.block.date: "2026-12-09" → "2026-12-10"",
-  "app.selection.block.start: 660 → 540",
-  "app.selection.block.end: 795 → 545",
-  "shows.said: [] → ["3 of 4 blocks, 8h30"]",
-  "shows.focus: "nothing" → "button “Grant proposal 09:00”"",
-  "app.selection.marks.kind: – → "task"",
-  "app.selection.marks.id: – → "proposal"",
-]
-`;
-
-exports[`what each command does > marks-next, nothing selected 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
-  "shows.focus: "nothing" → "input “Search tasks”"",
-]
-`;
-
-exports[`what each command does > marks-parts 1`] = `
+exports[`what each command does > marks-event 1`] = `
 [
   "app.selection.marks: null → gone",
   "shows.said: [] → ["2 of 4 blocks, 8h30"]",
@@ -376,10 +402,27 @@ exports[`what each command does > marks-parts 1`] = `
 ]
 `;
 
-exports[`what each command does > marks-parts, nothing selected 1`] = `
+exports[`what each command does > marks-event, nothing selected 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
   "shows.focus: "nothing" → "input “Search tasks”"",
+]
+`;
+
+exports[`what each command does > marks-off 1`] = `
+[
+  "app.selection.marks.kind: "task" → gone",
+  "app.selection.marks.id: "proposal" → gone",
+  "shows.said: ["2 of 4 blocks, 8h30"] → []",
+  "app.selection.marks: – → null",
+]
+`;
+
+exports[`what each command does > marks-off, nothing selected 1`] = `[]`;
+
+exports[`what each command does > notify-over-off 1`] = `
+[
+  "device.shed.tellWhenOver: – → off",
 ]
 `;
 
@@ -427,20 +470,6 @@ exports[`what each command does > parts-keep 1`] = `
 ]
 `;
 
-exports[`what each command does > plan-days-list 1`] = `
-[
-  "versions.count: 1 → 2",
-  "plan.dayKind: – → "list"",
-]
-`;
-
-exports[`what each command does > plan-hours-only 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “A new plan: about how many hours a day?”"]",
-  "shows.focus: "nothing" → "input “3h”"",
-]
-`;
-
 exports[`what each command does > plan-text-copy 1`] = `
 [
   "app.layout.now: "plan" → "setup"",
@@ -451,70 +480,117 @@ exports[`what each command does > plan-text-copy 1`] = `
 ]
 `;
 
-exports[`what each command does > pomodoro-counts-off 1`] = `
+exports[`what each command does > pomodoro-length 1`] = `
 [
-  "device.shed.pomodoro: {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"split","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"periods","at":1796810821800,"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15}],"from":"stretch"}],"timer":{"style":"focus","names":{"proposal":"Grant proposal"}},"rhythm":{"focus":25,"rest":5,"long":15,"every":4}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"split","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"periods","at":1796810821800,"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15}],"from":"here"}],"timer":{"style":"focus","names":{"proposal":"Grant proposal"}},"rhythm":{"focus":25,"rest":5,"long":15,"every":4}}",
-  "device.shed.pomodoroCounts: – → off",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.focus: "nothing" → "input “How long, rests included”"",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > pomodoro-counts-off, nothing selected 1`] = `
+exports[`what each command does > pomodoro-length, nothing selected 1`] = `
 [
-  "device.shed.pomodoroCounts: – → off",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.focus: "nothing" → "input “How long, rests included”"",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > pomodoro-keep 1`] = `
+exports[`what each command does > pomodoro-lengths 1`] = `
 [
-  "shows.said: ["Start “Grant proposal” instead? This one has 2m focused: stop it to log that first. Stop t","Focus, 20m"] → ["Focus, 20m"]",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.focus: "nothing" → "input “Focus, minutes”"",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > pomodoro-keep, nothing selected 1`] = `[]`;
-
-exports[`what each command does > pomodoro-lengths-classic 1`] = `
+exports[`what each command does > pomodoro-lengths, nothing selected 1`] = `
 [
-  "device.shed.pomodoro.rhythm: {"focus":50,"rest":10,"long":20,"every":3} → gone",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.focus: "nothing" → "input “Focus, minutes”"",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > pomodoro-lengths-classic, nothing selected 1`] = `[]`;
+exports[`what each command does > pomodoro-lengths-deep 1`] = `
+[
+  "device.shed.pomodoro.rhythm: – → {"focus":90,"rest":15,"long":30,"every":0}",
+]
+`;
 
-exports[`what each command does > pomodoro-skip 1`] = `
+exports[`what each command does > pomodoro-lengths-deep, nothing selected 1`] = `
+[
+  "device.shed.pomodoro.rhythm: – → {"focus":90,"rest":15,"long":30,"every":0}",
+]
+`;
+
+exports[`what each command does > pomodoro-notify-off 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro.notify: – → off",
+]
+`;
+
+exports[`what each command does > pomodoro-notify-off, nothing selected 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro.notify: – → off",
+]
+`;
+
+exports[`what each command does > pomodoro-now 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.said: [] → ["Focus, 25m"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700800,"way":"split","rhythm":{"focus":25,"rest":5,"long":15,"every":4},"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+]
+`;
+
+exports[`what each command does > pomodoro-now, nothing selected 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.said: [] → ["Focus, 25m"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700700,"way":"split","rhythm":{"focus":25,"rest":5,"long":15,"every":4},"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+]
+`;
+
+exports[`what each command does > pomodoro-partly 1`] = `
 [
   "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
 ]
 `;
 
-exports[`what each command does > pomodoro-skip, nothing selected 1`] = `
+exports[`what each command does > pomodoro-partly, nothing selected 1`] = `
 [
   "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
 ]
 `;
 
-exports[`what each command does > pomodoro-whole 1`] = `
+exports[`what each command does > pomodoro-toggle 1`] = `
 [
-  "device.shed.pomodoro.way: – → whole",
+  "device.shed.pomodoro: {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal"}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"split","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"periods","at":1796810821900,"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":25},{"kind":"rest","minutes":15}],"from":"stretch"}],"timer":{"style":"focus","names":{"proposal":"Grant proposal"}},"rhythm":{"focus":25,"rest":5,"long":15,"every":4}}",
+  "shows.said: [] → ["Pomodoro on “Grant proposal”."]",
 ]
 `;
 
-exports[`what each command does > pomodoro-whole, nothing selected 1`] = `
+exports[`what each command does > pomodoro-toggle, nothing selected 1`] = `
 [
-  "device.shed.pomodoro.way: – → whole",
+  "shows.said: [] → ["Pomodoro on “Grant proposal”."]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700700,"way":"split","rhythm":{"focus":25,"rest":5,"long":15,"every":4},"periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
 ]
 `;
 
-exports[`what each command does > range-none 1`] = `
+exports[`what each command does > progress-tasks-on 1`] = `
 [
-  "app.selection.range: null → "time-range"",
-  "app.layout.now: "plan" → "today"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
-  "shows.focus: "nothing" → "button “Range start”"",
-  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+  "device.shed.progressInTasks: off → gone",
 ]
 `;
 
-exports[`what each command does > range-none, nothing selected 1`] = `
+exports[`what each command does > range-minutes 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
@@ -524,17 +600,7 @@ exports[`what each command does > range-none, nothing selected 1`] = `
 ]
 `;
 
-exports[`what each command does > range-toggle 1`] = `
-[
-  "app.selection.range: null → "time-range"",
-  "app.layout.now: "plan" → "today"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
-  "shows.focus: "nothing" → "button “Range start”"",
-  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
-]
-`;
-
-exports[`what each command does > range-toggle, nothing selected 1`] = `
+exports[`what each command does > range-minutes, nothing selected 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
@@ -552,6 +618,12 @@ exports[`what each command does > redo-plan 1`] = `
   "plan.work.3279v0c.color: – → "#60a5fa"",
   "plan.work.3279v0c.demand.kind: – → "fixed"",
   "plan.work.3279v0c.demand.hours: – → 0",
+]
+`;
+
+exports[`what each command does > reminders-completed-off 1`] = `
+[
+  "device.shed.completedReminders: on → gone",
 ]
 `;
 
@@ -611,22 +683,9 @@ exports[`what each command does > show-done-off 1`] = `
 ]
 `;
 
-exports[`what each command does > small-window-off 1`] = `
+exports[`what each command does > small-window-worked 1`] = `
 [
-  "device.shed.smallWindow: – → off",
-]
-`;
-
-exports[`what each command does > small-window-solid 1`] = `
-[
-  "device.shed.smallWindowSee: – → 15",
-]
-`;
-
-exports[`what each command does > sync-override 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Sync”"]",
-  "shows.focus: "nothing" → "button “Close”"",
+  "device.shed.smallWindowLeft: – → off",
 ]
 `;
 
@@ -648,16 +707,6 @@ exports[`what each command does > tab-new 1`] = `
   "shows.focus: "nothing" → "combobox “Open a view”"",
 ]
 `;
-
-exports[`what each command does > task-animation-car 1`] = `
-[
-  "versions.count: 1 → 2",
-  "shows.said: [] → ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"]",
-  "plan.work.admin.animation: – → "car"",
-]
-`;
-
-exports[`what each command does > task-animation-car, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-done-today 1`] = `
 [
@@ -761,6 +810,14 @@ exports[`what each command does > task-set-waitPart 1`] = `
 
 exports[`what each command does > task-set-waitPart, nothing selected 1`] = `[]`;
 
+exports[`what each command does > task-start-now 1`] = `
+[
+  "shows.said: [] → ["“Grant proposal” waits for nothing."]",
+]
+`;
+
+exports[`what each command does > task-start-now, nothing selected 1`] = `[]`;
+
 exports[`what each command does > task-status-backlog 1`] = `
 [
   "versions.count: 1 → 2",
@@ -770,52 +827,58 @@ exports[`what each command does > task-status-backlog 1`] = `
 
 exports[`what each command does > task-status-backlog, nothing selected 1`] = `[]`;
 
-exports[`what each command does > timer-2 1`] = `
+exports[`what each command does > task-step-mark 1`] = `
 [
-  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"plants@2026-12-07","name":"Water the plants ↻ Mon Dec 7","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["plants@2026-12-07"]}],"timer":{"style":"open","names":{"plants@2026-12-07":"Water the plants ↻ Mon Dec 7"}}}",
+  "shows.dialogs: [] → ["dialog “How far is Grant proposal?”"]",
+  "shows.focus: "nothing" → "input “30, +5, 60%”"",
 ]
 `;
 
-exports[`what each command does > timer-6 1`] = `
+exports[`what each command does > task-step-mark, nothing selected 1`] = `[]`;
+
+exports[`what each command does > timer-4 1`] = `
 [
-  "shows.said: [] → ["The list has no task 6."]",
+  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["proposal"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal"}}}",
 ]
 `;
 
-exports[`what each command does > timer-add-1 1`] = `
+exports[`what each command does > timer-8 1`] = `
 [
-  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"super","name":"Ir al super","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["super"]}],"timer":{"style":"open","names":{"super":"Ir al super"}}}",
+  "shows.said: [] → ["The list has no task 8."]",
 ]
 `;
 
-exports[`what each command does > timer-add-5 1`] = `
+exports[`what each command does > timer-add 1`] = `
 [
-  "shows.said: [] → ["The list has no task 5."]",
+  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["proposal"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal"}}}",
 ]
 `;
 
-exports[`what each command does > timer-add-9 1`] = `
+exports[`what each command does > timer-add-3 1`] = `
 [
-  "shows.said: [] → ["The list has no task 9."]",
+  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"taxes","name":"File expenses","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["taxes"]}],"timer":{"style":"open","names":{"taxes":"File expenses"}}}",
 ]
 `;
 
-exports[`what each command does > timer-discard 1`] = `
+exports[`what each command does > timer-add-7 1`] = `
 [
-  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"stop","at":1796810821800}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"stop","at":1796810821800}],"timer":{"style":"open","names":{}},"logged":{"date":"2026-12-09","block":"s:0011r4k","minutes":0}}",
-  "shows.focus: "button “Log 2m”" → "nothing"",
+  "shows.said: [] → ["The list has no task 7."]",
 ]
 `;
 
-exports[`what each command does > timer-share 1`] = `
+exports[`what each command does > timer-stop 1`] = `
 [
-  "device.shed.pomodoro: {"id":"0011r4k","workId":"proposal","name":"Grant proposal, Water the plants ↻ Mon Dec 7","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"on","at":1796810701800,"ids":["proposal","plants@2026-12-07"],"both":true}],"timer":{"style":"open","names":{"proposal":"Grant proposal","plants@2026-12-07":"Water the plants ↻ Mon Dec 7"}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal, Water the plants ↻ Mon Dec 7","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"on","at":1796810701800,"ids":["proposal","plants@2026-12-07"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal","plants@2026-12-07":"Water the plants ↻ Mon Dec 7"}}}",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"stop","at":1796810821900}],"timer":{"style":"open","names":{}}}",
+  "shows.focus: "nothing" → "button “Log 2m”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Also today","Catch up"]",
 ]
 `;
 
-exports[`what each command does > timer-start 1`] = `
+exports[`what each command does > timer-timeline-off 1`] = `
 [
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701400,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701400,"ids":["proposal"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal"}}}",
+  "device.shed.timerOnTimeline: on → gone",
 ]
 `;
 
@@ -828,12 +891,20 @@ exports[`what each command does > today-event 1`] = `
 ]
 `;
 
-exports[`what each command does > today-from-now 1`] = `
+exports[`what each command does > today-new-range 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","selection pomodoro [range]"]",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
+  "shows.focus: "nothing" → "button “Range start”"",
   "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > tutorial 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Welcome to shed”"]",
+  "shows.focus: "nothing" → "div “Welcome to shedshed divides the time you have across what needs it. It is not a to-do list”"",
 ]
 `;
 

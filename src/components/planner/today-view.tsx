@@ -7,11 +7,13 @@ import { Tomato } from "./pomodoro-face";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
 import { takesLabel } from "@/logic/event-takes";
-import { timerOnTimeline } from "@/logic/switches";
+import { progressInToday, timerOnTimeline } from "@/logic/switches";
+import { rowMarksOf, type RowMarks } from "@/logic/steps";
+import { RowMarksSwitch, RowRing, RowSays, StepAsk, StepRing, tint } from "./steps";
 import { useTimer } from "@/lib/pomodoro";
 import { isListDay, setShownDay } from "@/logic/list-day";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Play, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
@@ -489,6 +491,9 @@ export function TodayView({
       ? (action: EventAction, amount?: WorkAmount) => changeEventOn({ inputs, update, resolve, ask, date, today: realToday, now: nowMin }, { eventId: r.event.eventId, title: r.event.title, start: r.start, end: r.end, span: r.event.span, takes: r.event.takes }, action, amount)
       : undefined;
 
+  const showFar = useSwitch(progressInToday);
+  const farOf = useMemo(() => rowMarksOf(inputs, sched, log), [inputs, sched, log]);
+  const far = (id: string) => (showFar ? farOf(id) : null);
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
         <AgendaItem
           key={`${r.kind}-${r.start}-${i}`}
@@ -522,6 +527,7 @@ export function TodayView({
           start={r === startRow}
           now={nowMin}
           name={rowName(r)}
+          far={r.kind === "session" ? far(r.workId) : null}
           list={isList}
           onEvent={r.kind === "event" ? eventActions(r) : undefined}
           events={inputs.events}
@@ -556,6 +562,7 @@ export function TodayView({
   const hosts = hostRows(rows);
   // the rows of one event and its blocks share a rail: first, middle, last
   const link = railOf(rows, hosts);
+  const askStep = <StepAsk inputs={inputs} log={log} record={record} today={realToday} onOpen={(workId) => setOpenTask({ workId })} />;
   const header = (
     <div className="flex flex-wrap items-center gap-1">
       <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
@@ -577,6 +584,7 @@ export function TodayView({
           times in {zoneName(sched!.days.find((d) => d.date === date)!.tz!)}
         </span>
       )}
+      <RowMarksSwitch of={progressInToday} id="progress-today" />
       <DayKind key={date} inputs={inputs} dates={[date]} today={realToday} />
     </div>
   );
@@ -612,6 +620,7 @@ export function TodayView({
     onOpen: (workId: string) => setOpenTask({ workId }),
     command,
     onCommandDone,
+    marks: far,
     rowClass: (id: string) => (marks && !focus ? (marks.ids.has(id) ? MARKED : FADED) : undefined),
   };
 
@@ -630,6 +639,7 @@ export function TodayView({
     return (
       <FocusStage {...stage}>
         <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
+        {askStep}
         <FocusFirst {...listProps} />
         {popover}
         {askDialog}
@@ -638,7 +648,9 @@ export function TodayView({
   if (focus)
     return (
       <FocusStage {...stage}>
+        {askStep}
         <FocusCard
+          far={focusRow ? far(focusRow.workId) : null}
           row={focusRow}
           // what's on now when it isn't the task (an event: a class, a ride), shown above it as Peek has it
           onNow={(() => {
@@ -712,6 +724,7 @@ export function TodayView({
         )}
       </div>}
       {find.bar}
+      {isToday && askStep}
       <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
       {having && !isList && isToday && (
         <HaveTime
@@ -1121,6 +1134,7 @@ function Countdown({ row, now }: { row: AgendaRow; now: number }) {
  * before its deadline.
  */
 function FocusCard(p: {
+  far: RowMarks | null;
   row: SessionRow | undefined;
   /** an event on now (the task is next): shown first, with its time left */
   onNow?: { name: string; category?: string; color: string; start: number; end: number };
@@ -1174,6 +1188,7 @@ function FocusCard(p: {
       </span>
       <button type="button" onClick={p.onDetails} className="flex items-start gap-3 text-left" title="Details">
         <span className="mt-2 inline-block size-3.5 shrink-0 rounded-full" style={{ background: p.color }} />
+        {p.far?.ring && <StepRing {...p.far.ring} color={p.far.color} title={p.far.says} className="mt-1.5 size-5" />}
         <span className="text-2xl leading-tight font-semibold break-words @xl:text-3xl">
           {p.project && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-medium text-muted-foreground">{p.project}</span>}
           {p.name}
@@ -1583,6 +1598,8 @@ function EventDetail({
 }
 
 function AgendaItem(p: {
+  /** how far its task is (logic/steps.ts) */
+  far: RowMarks | null;
   row: AgendaRow;
   /** its place among the day's rows (a range by keys) */
   index: number;
@@ -1750,8 +1767,9 @@ function AgendaItem(p: {
         onFocus={() => p.onPickRow?.(false)}
         onClick={() => p.onPickRow?.(true)}
         data-during={p.during ? p.during.title : undefined}
-        style={p.during ? { borderLeftColor: p.during.color } : undefined}
+        style={{ ...tint(p.far).style, ...(p.during && { borderLeftColor: p.during.color }) }}
         className={cn(
+          tint(p.far).className,
           "group/row relative flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm transition-shadow duration-300",
           // on the rail of the event it happens during: one thing inside the other, not after it
           p.during && "border-l-2",
@@ -1770,7 +1788,9 @@ function AgendaItem(p: {
       >
         {p.select}
         {p.onResize && <ResizeEdge start={r.start} end={r.end} onEnd={p.onResize} />}
+        <RowSays marks={p.far} />
         {time}
+        <RowRing marks={p.far} />
         {p.during && (
           <span className="flex items-center gap-1 text-[10px] text-emerald-300" title={`You work on it while ${p.during.title} goes on: both at the same time`}>
             <Layers className="size-3" aria-hidden />

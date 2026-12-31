@@ -41,6 +41,8 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),
   /** a checklist habit, reminder nudge or marker ticked off on a date */
   z.object({ ...base, kind: z.literal("tick"), ref: z.string(), date: isoDate }),
+  /** an item of a task's checklist ticked (1), unticked (0) or moved along (core/steps.ts); the latest counts, all of them are its pace */
+  z.object({ ...base, kind: z.literal("step"), workId: z.string(), step: z.string(), value: z.number().min(0), date: isoDate }),
   /** the plan the user accepted: hours (and clock blocks) per item per day */
   z.object({
     ...base,

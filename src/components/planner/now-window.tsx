@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
 import { later, nowText, type NowOn } from "@/logic/now-on";
+import { StepRing, tint } from "./steps";
 import { Tomato } from "./pomodoro-face";
 import { smallWindowLeft } from "@/logic/switches";
 import { smallWindowPlace, type NowPress } from "./now-on-watch";
@@ -86,16 +87,18 @@ export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress)
         if (e.button === 0 && !(e.target as HTMLElement).closest("button")) onDrag?.();
       }}
     >
-      <div className="flex h-1 flex-none" aria-hidden>
+      {on.tasks.length === 1 && on.tasks[0].marks?.time ? <span aria-hidden className={cn("pointer-events-none absolute inset-0", tint(on.tasks[0].marks).className)} style={tint(on.tasks[0].marks).style} /> : null}
+      <div className="relative flex h-1 flex-none" aria-hidden>
         {on.tasks.length ? on.tasks.map((x) => <span key={x.id} className={cn("flex-1", quiet && "opacity-40")} style={{ background: x.color }} />) : <span className="flex-1 bg-muted" />}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col justify-center gap-0.5 px-2.5 py-1">
+      <div className="relative flex min-h-0 flex-1 flex-col justify-center gap-0.5 px-2.5 py-1">
         <div className="flex items-center gap-1">
           <span className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium">
             {on.tasks.length ? (
               on.tasks.map((x, i) => (
                 <span key={x.id} className="flex min-w-0 items-center gap-1">
                   {i > 0 && <span className="text-muted-foreground">+</span>}
+                  {x.marks?.ring && <StepRing {...x.marks.ring} color={x.marks.color} title={x.marks.says} />}
                   <button type="button" onClick={() => press({ do: "open", id: x.id })} title={`${x.project ? `${x.project} · ` : ""}${x.name}: open it in shed`} className="truncate text-left hover:underline">
                     {x.name}
                   </button>

@@ -208,6 +208,16 @@ select option:disabled {
   color: #71717a;
 }
 
+/* how much of a task's time is done, behind its row (steps.tsx); its own backgrounds stay under it */
+.row-tint {
+  --much: 9%;
+  background-image: linear-gradient(to right, color-mix(in oklab, var(--tint) var(--much), transparent) var(--done), transparent var(--done));
+}
+.row-tint:hover,
+.row-tint:focus-within {
+  --much: 22%;
+}
+
 /* the match Find in this view has gone to (view-find.tsx); the margin keeps it clear of the search's box */
 [data-find-current] {
   outline: 2px solid #fbbf24;

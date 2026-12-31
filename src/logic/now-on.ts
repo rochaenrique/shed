@@ -9,6 +9,8 @@ import { asksNow } from "@/core/timer";
 import { kept } from "./device";
 import { listSort, listView } from "./list-day";
 import { pomodoroNotifyWanted } from "./pomodoro";
+import { rowMarksOf, type RowMarks } from "./steps";
+import { progressInToday } from "./switches";
 import { clockLeft, phaseText, pomodoroNow, type PomodoroNow } from "./pomodoro-view";
 import { tick, onTimer, timerState, timerView } from "./timer";
 import { checkIn, type CheckingIn } from "./today-checkins";
@@ -39,6 +41,8 @@ export interface NowTask {
   left: number | null;
   /** it can be ticked from here */
   done: boolean;
+  /** how far it is: the ring and the tint (none while Today hides them) */
+  marks?: RowMarks;
 }
 export interface NowOn {
   /** when it was read */
@@ -88,10 +92,11 @@ const isList = (sched: Schedule | null, date: ISODate) => !!sched?.days.find((d)
 const blocksOf = (c: Planned, date: ISODate) => (isList(c.sched, date) ? [] : openBlocks(c.sched, viewLog(c.log), date));
 const nameOf = (c: Planned, id: string) => c.sched?.buckets.find((b) => b.id === id)?.name ?? c.inputs.work.find((w) => w.id === id)?.name ?? "a task";
 
-function about(c: Planned, id: string, name = nameOf(c, id)): Pick<NowTask, "id" | "name" | "project" | "color"> {
+function about(c: Planned, id: string, name = nameOf(c, id)): Pick<NowTask, "id" | "name" | "project" | "color" | "marks"> {
   const b = c.sched?.buckets.find((x) => x.id === id);
   const p = projectOf(c.inputs.work, id) ?? projectOf(c.inputs.work, id.split("@")[0]);
-  return { id, name, project: p && p.id !== id && p.id !== id.split("@")[0] ? p.name : null, color: p?.color ?? b?.color ?? "#64748b" };
+  const marks = progressInToday.on() ? rowMarksOf(c.inputs, c.sched, c.log)(id) : null;
+  return { id, name, ...(marks && { marks }), project: p && p.id !== id && p.id !== id.split("@")[0] ? p.name : null, color: p?.color ?? b?.color ?? "#64748b" };
 }
 
 /** A List day as it stands with the timer's time: its rows, and what's left of its hours. */

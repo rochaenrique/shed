@@ -51,6 +51,12 @@ function createSwitch(key: string, usual: boolean): Switch {
 export const graphFollows = createSwitch("shed.graphFollows", true);
 /** How far a List day's tasks are as percentages, "50% → 75%" (the list, Focus and Peek; the palette). Off, as time: "2h of 4h done". */
 export const listPercents = createSwitch("shed.listPercents", false);
+/**
+ * How far a task is, on its row: the ring of what you marked, and its time as a light tint behind (DESIGN §8.12). In
+ * Today, Focus and the small window; and in Tasks (each view's ring button; the palette).
+ */
+export const progressInToday = createSwitch("shed.progressInToday", true);
+export const progressInTasks = createSwitch("shed.progressInTasks", true);
 /** The timer on Timeline days too: to try out (docs/list-days-plan.md §4). Off, it is for List days. */
 export const timerOnTimeline = createSwitch("shed.timerOnTimeline", false);
 /**

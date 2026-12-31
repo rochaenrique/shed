@@ -61,6 +61,8 @@ import { Tomato } from "./pomodoro-face";
 import { DurationField } from "./fields";
 import { TaskName } from "./task-name";
 import { StartNow } from "./waiting-note";
+import { RowRing, RowSays, tint } from "./steps";
+import type { RowMarks } from "@/logic/steps";
 import { useLeftRisks, useListSort, useSelectedTask, useSwitch } from "./use-stores";
 
 /**
@@ -135,6 +137,8 @@ export interface ListProps {
   onSwitchDay?: () => void;
   /** a row's own colours while blocks are marked (block-marks.ts) */
   rowClass?: (workId: string) => string | undefined;
+  /** how far each is: its ring and tint (logic/steps.ts); null with those hidden */
+  marks: (workId: string) => RowMarks | null;
   /** commands on the current task or the list (block-*, day-*), from the palette or a key */
   command?: { id: string; n: number } | null;
   onCommandDone?: () => void;
@@ -209,6 +213,8 @@ export function ListDay(p: ListProps) {
 
   const row = (t: DayTask & { why?: string }, i: number, waiting = false) => {
     const how = rowProgress(t, percents);
+    const far = p.marks(t.workId);
+    const done = tint(far);
     return (
     <li
       key={t.workId}
@@ -235,8 +241,10 @@ export function ListDay(p: ListProps) {
         setDrag(null);
         if (x) put(x, i);
       }}
+      style={done.style}
       className={cn(
-        "group/row flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-border/60 px-2 py-1.5 text-sm",
+        done.className,
+        "group/row relative flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-border/60 px-2 py-1.5 text-sm",
         i === 0 && !waiting && "border-emerald-400/60 bg-emerald-400/5",
         waiting && "opacity-60",
         t.workId === selected && "border-sky-400/70 ring-1 ring-sky-400/50",
@@ -254,6 +262,8 @@ export function ListDay(p: ListProps) {
           <Check />
         </Button>
       )}
+      <RowRing marks={far} />
+      <RowSays marks={far} />
       <span className="flex min-w-32 flex-1 flex-col gap-0.5">
         <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} />
         {(t.why || how || rowNote(t, date)) && (
@@ -749,7 +759,10 @@ export function FocusFirst(p: ListProps) {
       {t ? (
         <>
           <div className="flex flex-col gap-1">
-            <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} className="text-xl font-semibold" />
+            <span className="flex items-center gap-2">
+              <RowRing marks={p.marks(t.workId)} />
+              <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} className="text-xl font-semibold" />
+            </span>
             <span className="text-2xl font-semibold tabular-nums">{fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}</span>
             {t.why && <span className="text-xs text-emerald-300/90">First: {t.why}</span>}
             {how && (

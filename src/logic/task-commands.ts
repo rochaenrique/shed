@@ -14,6 +14,7 @@ import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
 import { startNow, toggleFirst } from "./waits-for";
+import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark } from "./steps";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
 import { animationOf, canAnimate, setAnimation } from "./progress-animation";
@@ -56,6 +57,9 @@ const setEach = ({ update, many }: On, fn: (x: Work) => void) =>
   update((d) => {
     for (const x of d.work) if (many.includes(x.id)) fn(x);
   });
+
+/** The one task alone, whatever else is selected. */
+const setOne = ({ update, t }: On, fn: (x: Work) => void) => update((d) => d.work.forEach((x) => x.id === t && fn(x)));
 
 /** A task's commands: on the selected one (selection.ts), else the one open in its panel or picked in Tasks. */
 const ON_TASK: Record<string, (on: On, id: string) => void> = {
@@ -110,6 +114,53 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     // all the same way: the opposite of the current one's
     const to = !(on.w.essential ?? !!on.w.setTime);
     setEach(on, (x) => void (x.essential = to));
+  },
+  async "task-step-add"(on) {
+    const v = await on.ask({
+      title: `Add to the checklist of ${on.w.name}`,
+      hint: "Something to tick, or a bar: “Slides 0/40”. Several at once with commas.",
+      fields: [{ label: "Item", value: "", placeholder: "Exercises, Slides 0/40" }],
+      check: ([x]) => (x.split(",").some((y) => typedStep(y)) ? null : "A name, like Exercises."),
+      ok: "Add",
+    });
+    if (!v) return;
+    setOne(on, (x) => v[0].split(",").forEach((y) => ((s) => s && addStep(x, s, on.today))(typedStep(y))));
+  },
+  "task-step-bar"(on) {
+    setOne(on, (x) => void addBar(x, on.today));
+    on.screen.edit(on.t);
+  },
+  async "task-step-mark"(on) {
+    const s = stepsNow(on.inputs.work, on.log, on.t);
+    if (!s) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
+    const v = await on.ask({
+      title: `How far is ${on.w.name}?`,
+      hint: s.items.map(stepSays).join(" · "),
+      fields: [{ label: "Now at", value: "", placeholder: s.items.some((i) => i.bar) ? "30, +5, 60%" : stepName(nextStep(s) ?? s.items[0]) }],
+      check: ([x]) => ((r) => (typeof r === "string" ? r : null))(typedMarks(s, x)),
+      ok: "Mark it",
+    });
+    const r = v && typedMarks(s, v[0]);
+    if (!r || typeof r === "string") return;
+    on.record(r.flatMap((x) => setMark(on.t, x.step, x.value, on.today)));
+  },
+  "task-step-next"(on) {
+    const s = stepsNow(on.inputs.work, on.log, on.t);
+    const next = s && nextStep(s);
+    if (!s || !next) return on.blockTime.say?.(s ? "Everything on it is ticked." : `“${on.w.name}” has no checklist or bar yet.`);
+    on.record(next.bar ? setMark(on.t, next, next.value + 1, on.today) : toggleStep(on.t, next, on.today));
+    on.blockTime.say?.(stepSays({ ...next, value: next.bar ? Math.min(next.max, next.value + 1) : 1, done: !next.bar }));
+  },
+  "task-step-again"(on) {
+    if (!on.w.steps) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
+    const to = !startsAgain(on.w.steps);
+    setOne(on, (x) => setAgain(x, to));
+    on.blockTime.say?.(to ? "Its checklist starts again each time." : "Its checklist goes on where it was.");
+  },
+  "task-step-clear"(on) {
+    if (!on.w.steps) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
+    setOne(on, (x) => void delete x.steps);
+    on.blockTime.say?.(`The checklist of “${on.w.name}” is gone. Undo brings it back, with its marks.`);
   },
   "task-waits-first"(on) {
     if (!on.w.afterPart) return on.blockTime.say?.(`“${on.w.name}” doesn't wait for part of a task.`);

@@ -460,6 +460,28 @@ export const DemandSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/**
+ * One item of a task's checklist (core/steps.ts). With `max` it is a bar (slide 30 of 40), else something to tick.
+ * `counted`: the maximum is what the task's length counts ("40 slides × 3m"); `max` is the last it had.
+ */
+export const StepSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  max: z.number().positive().optional(),
+  counted: z.literal(true).optional(),
+  /** how long it takes, when you say; all of its bar */
+  hours: z.number().positive().optional(),
+});
+export const StepsSchema = z.object({
+  items: z.array(StepSchema),
+  /** on a repeating task: each occurrence starts it again, or it carries on. Unset: a list does, one bar alone doesn't */
+  again: z.boolean().optional(),
+  /** when it was made: check-ins before it don't count as "not marked" */
+  since: isoDate.optional(),
+});
+export type Step = z.infer<typeof StepSchema>;
+export type Steps = z.infer<typeof StepsSchema>;
+
 const workFields = {
   id: z.string(),
   name: z.string(),
@@ -613,6 +635,8 @@ export const WorkSchema = z.object({
    * `first`: once they are in, this goes before the rest of it.
    */
   afterPart: z.record(z.string(), z.object({ hours: z.number().positive(), percent: z.number().positive().max(100).optional(), first: z.boolean().optional() })).optional(),
+  /** What you tick off or move along yourself (core/steps.ts). Nothing to the planner, and how far it is is in the log. Not inherited. */
+  steps: StepsSchema.optional(),
   /** Parts are done one after another, in the listed order. */
   inOrder: z.boolean().optional(),
   /**

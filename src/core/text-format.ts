@@ -9,6 +9,7 @@ import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridT
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { parseRoute, routesText } from "./places";
+import { readSteps, stepsText } from "./steps";
 import { partText, readPart, setPart, splitPart, waitTotal } from "./part-wait";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
 import { isQuoted, keepIds, keyOf, readName, writeName } from "./text-ids";
@@ -350,7 +351,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // time on top of its parts. Unset settings are inherited from the parent.
 
 const NO_LENGTH_TEXT = "no length";
-const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "animation", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "animation", "checklist", "checklist starts", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -482,6 +483,8 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
+    if (w.steps?.items.length) kv("checklist", stepsText(w.steps, formatHours));
+    if (w.steps?.items.length && w.steps.again !== undefined) kv("checklist starts", w.steps.again ? "again" : "where it was");
     if (w.notes) kv("notes", notesLine(w.notes));
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => (w.afterPart?.[a] ? partText(w.afterPart[a], refs.get(a) ?? a) : (refs.get(a) ?? a))).join(", "));
@@ -658,7 +661,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
 
   text.split(/\r?\n/).forEach((line, i) => {
     // a comment is a line that starts with "#", or " # " after something: "Quiz #3", "C#" and a link's "#part" are not (and a note is kept whole)
-    const raw = (/^\s+(?:notes|link)\s*:/.test(line) || isQuoted(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
+    const raw = (/^\s+(?:notes|link|checklist)\s*:/.test(line) || isQuoted(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
     const indent = raw.length - raw.trimStart().length;
@@ -876,6 +879,18 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const v = an.value.trim().toLowerCase();
       if (!/^[a-z][a-z-]*$/.test(v)) errors.push(`${at("animation")}: animation takes one word, e.g. car.`);
       else if (v !== "none") w.animation = v;
+    }
+    const cl = dr.fields.checklist;
+    if (cl?.value) {
+      const s = readSteps(cl.value, w, prev?.steps, parseHours);
+      if (typeof s === "string") errors.push(`${at("checklist")}: ${s}.`);
+      else if (s.items.length) w.steps = s;
+    }
+    const cs = dr.fields["checklist starts"];
+    if (cs) {
+      const v = cs.value.trim().toLowerCase();
+      if (v !== "again" && v !== "where it was") errors.push(`${at("checklist starts")}: checklist starts takes "again" (each time) or "where it was".`);
+      else if (w.steps) w.steps.again = v === "again";
     }
     const fe = dr.fields["finish early"];
     if (fe) {
