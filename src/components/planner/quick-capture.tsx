@@ -373,7 +373,7 @@ export function QuickCapture({
           )}
         </div>
       )}
-      {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like}”.</p>}
+      {like && <p className="text-[11px] text-muted-foreground">Pre-filled from {like}.</p>}
       {placing && <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id="(new)" name={c?.name ?? ""} onPlace={(parent, before) => setPlace({ parent, before })} />}
     </div>
   );

@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Review, the rest** (DESIGN §8.5; 31 Dec 2026): under what was there, eight more sections: when there is time ahead, when the work happens (squares by weekday and time), what holds work up, where more time could come from, how the routine holds, what gets done and what gets skipped, estimates and pace, keeping the plan up. Each has a command ("Review: …") and rows that open what is behind them; assistants get the same numbers. Adding a task like one you finished says what that one took. Taken: "what gets skipped" says nothing before 15 days with an accepted plan, so pick "Last 4 weeks"; the pace is that of the last two weeks.
 - [ ] **The small ones** (31 Dec 2026). *Quick add* (Ctrl+K, Ctrl+Enter): it stays open for the next task; × on any value takes its words out; "this evening", "for 3 days", "about 1h-2h", "after class", "para el viernes"; with nothing typed, "Like" has your last five tasks; bigger buttons on a touch screen. *Dates* of events, markers and changes take a name ("day before Exam") and say they won't follow it. *Another room for one day*: click the class in Calendar, "this one" or "from here on". *Pick a time*: a length for each pick. *Ctrl+K lines*: "no class next friday", "in 3 days". *Weekly routine*: after dragging a new time you type its name at once; Enter adds, Esc drops. *Tasks*: a long name takes a second line. *Tour*: a step for the lists. Fixed on the way: at phone width a fifth tab made every view wider than the screen. "Dragging a flight did nothing" was no bug: only planned work can be dragged, an event is moved by clicking it, "Another day".
 - **The assistant's tools** (31 Dec 2026): start, switch, pause and stop the timer or a pomodoro, also with the app closed (`timer.json` beside the plans); switch a day to a list with its hours and back; the day's lines in percent; a project with hours of its own found by its id. Taken: the percent is always given. Try: "start the timer on …" in Claude Code with the app open: it should show running at once. Restart Claude Code first, so it has the new tools.
 - **The small window can be sized** (31 Dec 2026): drag any edge or corner, from 160 × 48 to 640 × 400; it opens again as you left it, and "Usual size" in Desktop settings or Ctrl+K gives 312 × 84 back. Small, the number alone; taller, a larger number and what comes next. Taken: the number grows with the window. Look at it on the real desktop: only its page was tested, in a browser.
@@ -260,31 +261,12 @@ The link and the honest free time are built (DESIGN §3.13). Ideas not built:
 
 ## Review as insight: what is left (user wish, 14 Dec 2026)
 
-The first four parts are built (DESIGN §8.5): where my time goes, how much of the plan was kept, room before deadlines and the weekly summary. Below is the rest, all of it possible from what shed already keeps, on the device: the log, the plan and the version tree. As in what is built: each part covers Review's range, every chart has its numbers in a table, and every number opens the tasks or days behind it.
+All the questions first asked are answered in Review (DESIGN §8.5, the last eight on 31 Dec 2026). Left out while building, none of it needed by the rest:
 
-**The questions left** (numbered as first asked)
-
-3. **How much time is left, and where.** Free hours per day to the plan's end (the status bar's "free", per day and per part of the day: morning, afternoon, evening). (Against each deadline: built.) A strip of the coming weeks, coloured by how full each day is.
-4. **Where I can find more time.** Ranked suggestions with what each would give: events that could share time ("work during Lunch at 50%: +2h30 a week"), days below their usual hours, the "at most N hours of work" caps, routine blocks that are rarely used as planned (see 8), range estimates that could take their minimum, low-value tasks (backlog candidates: no deadline, skipped often). Uses the overcommit suggestions shed already makes, shown even when nothing is over.
-5. **What's holding work up.** Tasks waiting on others (`after`) with how long they've waited and the chain behind them ("Apply GeoExponential waits for Finish LinkedIn, which was skipped 3 times"); tasks fixed before what they wait for; deadlines at risk (little slack left); tasks that keep moving (pushed by re-plans N times); inbox items waiting to be sorted, by age. A short "blocked / at risk / drifting" list, each with its fix.
-6. **Intensity across the week and month.** A heatmap: days × hours of the day, coloured by hours planned or done (a GitHub-style month grid too). Peaks, empty stretches, late nights ("4 days this week past 23:00"), the longest stretch without a break, how even the load is (the most loaded day against the average).
-7. **What the tasks I do have in common, and the ones I skip.** Done-as-planned, moved and skipped rates by project, by length of block (15m / 30m / 1h / 2h+), by time of day, by weekday, by how far ahead of the deadline, by whether it was fixed or placed by shed, by whether it was ticked early. Plain findings, not a model: "blocks after 21:00 are skipped 3× as often", "SD blocks of 2h+ are partly done 60% of the time", "Career tasks get pushed until 2 days before their deadline". Enough data first (say 3 weeks), with the counts behind each finding.
-8. **How accurate the routine is, and how often it changes.** For each routine event: how often it happened as set (no change that date), was moved, shortened, cancelled or worked during; how often its time was changed in the routine itself (version tree); commutes against what was logged around them. "Dinner moved on 6 of 14 days, usually 30–60m later": a hint to change the routine itself.
-
-**More data points worth having**
-
-- **Estimate accuracy:** for finished tasks, hours logged against the estimate, by project ("SD tasks take 1.4× their estimate"); suggested when adding a task ("similar tasks took 1h20").
-- **Forecast:** at the recent pace, when each project finishes, against its deadline ("SD: done Dec 17 at this pace; exam Dec 15").
-- **When work happens before a deadline:** hours done in the last 2 days before deadlines against earlier ones (cramming).
-- **Focus and switching:** blocks per day, subjects per day, the average unbroken stretch on one task; days with many short blocks against few long ones (the plan's "prefers big single-subject blocks" setting, checked against what happened).
-- **Ticking habits:** how long after a block ends it gets ticked (`at` against the block's end), blocks never ticked, early ticks; whether Today's check-ins are being used at all.
-- **Re-plans:** how often, at what time of day, and what triggered them; the days that needed most.
-- **Reminders:** streaks and kept rates per reminder (core/reminders.ts `reminderStreak` already does it), late ones.
-- **Day results over time:** the per-day "done of planned" as a line, and the hours put back into the plan each day (the debt that rolls forward).
-- **Capacity vs reality:** the hours set as available on each weekday against the hours actually worked on that weekday, to suggest truer capacity.
-- **Inbox flow:** items in and out per week, and how long they sit.
-
-**How to build it:** more functions in `core/insights.ts`, sections in Review after the ones there, and the same numbers in `shed_insights`. Order: the rest of 3, and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
+- **Commutes against what was logged around them**, and reminders ticked late (their streaks are in Review already).
+- **"At most N hours of work" as a place to find time:** what such a limit costs isn't worked out apart from the rest.
+- **The part of each day's plan that was done, as a line.** The numbers by day are in "How much of the plan was kept".
+- **Fewer tables:** eight sections is a lot. To decide after some use: fold them, or keep only those with something to say.
 
 ## Going stale (user, 18 Dec 2026)
 

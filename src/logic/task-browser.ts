@@ -1,10 +1,10 @@
 import type { Capture } from "@/core/capture";
 import { addDays, type ISODate } from "@/core/dates";
 import { landing } from "@/core/landing";
-import type { LogEntry } from "@/core/log";
+import { viewLog, type LogEntry } from "@/core/log";
 import { readPrefix, type PaletteScope } from "@/core/palette";
 import { projectOf } from "@/core/projects";
-import type { Schedule } from "@/core/schedule";
+import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { parseQuery, type SearchMode } from "@/core/task-query";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
@@ -108,6 +108,13 @@ export function prefillFrom(inputs: PlanInput, q: string, project: string): { li
       ...(like?.essential && { essential: true }),
     },
   };
+}
+
+/** The task a new one was filled in from, and what it took once it was finished. */
+export function likeText(like: Work, log: LogEntry[]): string {
+  const v = viewLog(log);
+  const took = v.done.has(like.id) ? v.actuals.reduce((s, a) => s + (a.workId === like.id ? a.hours : 0), 0) : 0;
+  return `“${like.name}”${took >= 0.01 ? `, which took ${fmtH(took)}` : ""}`;
 }
 
 /** Where the task just added landed (one added to several projects: the first of them), once a plan has it. */

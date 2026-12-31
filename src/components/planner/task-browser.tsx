@@ -12,7 +12,7 @@ import type { PlanInput } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { Input } from "@/components/ui/input";
 import type { PaletteCtx } from "@/logic/palette-rows";
-import { browserPalette, browserRows, browserTarget, currentTasks, prefillFrom, readBox, restoreRemoved, saysState, type Show, shownRows, SHOWS, whereAdded } from "@/logic/task-browser";
+import { browserPalette, browserRows, browserTarget, currentTasks, likeText, prefillFrom, readBox, restoreRemoved, saysState, type Show, shownRows, SHOWS, whereAdded } from "@/logic/task-browser";
 import { toggleDone } from "@/logic/log-edits";
 import { projectsOf } from "@/logic/task-facts";
 import { placeTasks } from "@/logic/task-edits";
@@ -255,7 +255,7 @@ export function TaskBrowser({
         today={today}
         nowMinute={now.getHours() * 60 + now.getMinutes()}
         initialExtra={prefill}
-        filledFrom={like?.name}
+        filledFrom={like ? likeText(like, log) : undefined}
         onAdded={(name, applied) => {
           setAdded(applied ? `Applied: ${name}.` : `Added “${name}”.`);
           setQ("");

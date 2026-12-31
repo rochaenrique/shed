@@ -8,6 +8,7 @@ import type { Insights, TaskHours } from "@/core/insights";
 import { fmtH, fmtLogged } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
+import { reviewMore } from "@/logic/insights-more";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { Asleep } from "./selection-slot";
 import type { TaskInfo } from "@/logic/task-info";
@@ -39,6 +40,7 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
   const [seen, setSeen] = useState(live);
   if (!asleep && (Object.keys(live) as (keyof InsightsOf)[]).some((k) => live[k] !== seen[k])) setSeen(live);
   const x = useMemo(() => reviewInsights(seen), [seen]);
+  const more = useMemo(() => reviewMore(seen, x), [seen, x]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
     setOpen((o) => {
@@ -53,7 +55,7 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "center" });
   };
-  return { x, today: seen.today, together: seen.together, open, toggle, go };
+  return { x, more, today: seen.today, together: seen.together, open, toggle, go };
 }
 export type Shown = ReturnType<typeof useInsights>;
 
@@ -101,7 +103,7 @@ function Bar({ parts, of }: { parts: { key: string; color: string; value: number
   );
 }
 
-const Dot = ({ color }: { color: string }) => <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: color }} />;
+export const Dot = ({ color }: { color: string }) => <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: color }} />;
 
 /** A table whose rows the moving keys go through. */
 export function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {

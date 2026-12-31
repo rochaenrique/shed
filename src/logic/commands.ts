@@ -437,6 +437,15 @@ export const COMMANDS: Command[] = [
   { id: "timer-number-task", title: "Timer's large number: this task's", group: "Do", keywords: "small window left worked show" },
   { id: "timer-number-day", title: "Timer's large number: the whole day's", group: "Do", keywords: "small window left worked hours today show" },
   { id: "timer-number-next", title: "Timer's large number: the next one round (left, worked, the day's)", group: "Do", keywords: "small window switch turn show" },
+  // the rest of Review as insight (insights-more.ts)
+  { id: "review-ahead", title: "Review: when there is time ahead", group: "Go to", keywords: "insights unplanned weeks full days morning afternoon evening strip" },
+  { id: "review-load", title: "Review: when the work happens", group: "Go to", keywords: "insights heatmap hours of the day late nights peak break stretch busiest focus" },
+  { id: "review-holding", title: "Review: what holds work up", group: "Go to", keywords: "insights blocked waiting chain at risk drifting postponed inbox" },
+  { id: "review-more", title: "Review: where more time could come from", group: "Go to", keywords: "insights find hours buffer range least suggestions" },
+  { id: "review-routine", title: "Review: how the routine holds", group: "Go to", keywords: "insights events moved cancelled shorter changed often accurate" },
+  { id: "review-habits", title: "Review: what gets done, and what gets skipped", group: "Go to", keywords: "insights patterns weekday length time project ticking late" },
+  { id: "review-estimates", title: "Review: estimates and pace", group: "Go to", keywords: "insights forecast finish accuracy last minute capacity worked" },
+  { id: "review-upkeep", title: "Review: keeping the plan up", group: "Go to", keywords: "insights accepted re-plans times inbox flow" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

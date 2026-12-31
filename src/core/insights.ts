@@ -43,7 +43,7 @@ export interface TaskHours {
 type Named = (id: string) => { name: string; gone?: true };
 
 /** Names from the plan's work; an occurrence no longer made goes by what made it and its date. */
-function namer(input: PlanInput): Named {
+export function namer(input: PlanInput): Named {
   const byId = new Map(input.work.map((w) => [w.id, w]));
   let made: Map<string, Work> | undefined;
   return (id) => {
@@ -238,7 +238,7 @@ export interface PlanKept extends KeptHours {
 }
 
 type Blocks = Accepted["alloc"];
-type DayPlans = Map<ISODate, Blocks>;
+export type DayPlans = Map<ISODate, Blocks>;
 
 const inCells = (a: Accepted, d: ISODate) => !!a.cells?.some((c) => c.from <= d && d <= c.to);
 
@@ -246,7 +246,7 @@ const inCells = (a: Accepted, d: ISODate) => !!a.cells?.some((c) => c.from <= d 
  * The plan standing on each day: the last one accepted that covers it (an accept starts on the day it's made, so
  * it is never one from afterwards). As Review's "planned" on earlier weeks. A day it only had by week has none.
  */
-function plansOf(accepts: Accepted[], from: ISODate, to: ISODate): DayPlans {
+export function plansOf(accepts: Accepted[], from: ISODate, to: ISODate): DayPlans {
   const out: DayPlans = new Map();
   if (from > to) return out;
   const on = new Map<Accepted, ISODate[]>();

@@ -27,6 +27,7 @@ import { toggleReviewTogether } from "@/logic/review-together";
 import { acceptPlan } from "@/logic/status";
 import { matchesFind } from "@/logic/find";
 import { useViewFind } from "./view-find";
+import { MoreSections } from "./review-more";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "@/logic/session";
 import type { FreeAnswer } from "@/logic/free-check";
@@ -142,6 +143,7 @@ export function ReviewView({
       <InsightSections {...shown} look={{ info, onOpen }} />
       <PaceSection s={shown} inputs={live} log={log} update={update} info={info} onOpen={onOpen} />
       <EventsGiving s={shown} inputs={inputs} update={update} />
+      <MoreSections s={shown} info={info} onOpen={onOpen} />
 
       {(sched?.afterEnd?.length ?? 0) > 0 && (
         <Section title="Not planned: after the plan ends">
