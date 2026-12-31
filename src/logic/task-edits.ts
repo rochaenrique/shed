@@ -7,12 +7,12 @@ import { PALETTE } from "./ids";
 
 /** Edits of tasks, the same from every view. */
 
-/** Tasks deleted, with what was fixed in them. */
+/** Tasks deleted, with what was fixed in them, a repeat's occurrences (`id@date`) included. */
 export function removeTasks(d: PlanInput, ids: readonly string[]) {
   for (const x of ids) {
     const { work, removed } = removeWork(d.work, x);
     d.work = work;
-    d.locks = d.locks.filter((l) => !removed.has(l.workId));
+    d.locks = d.locks.filter((l) => !removed.has(l.workId.split("@")[0]));
   }
 }
 /** Tasks put inside another (null: at the top), before one of its parts or at the end. */

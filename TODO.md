@@ -355,7 +355,6 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and t
 ### Bugs found while the logic was moved (23 Dec 2026, checked in the code)
 They were there before and were kept, as those steps only move code. Each is fixed in a commit of its own, with a test that fails without the fix.
 
-- **A deleted repeating task leaves its fixed blocks behind.** `removeTasks` (`logic/task-edits.ts`) drops the locks of the task's own id, not those of its occurrences (`id@date`). Done when: deleting one takes them too, and Undo brings them back.
 - **"At most" below "At least" is ignored.** `setInRange` (`logic/demand.ts`): with 9h / 9h / 9h, "At most" 3h gives at least 9h, planned 3h, at most 9h. Done when: the number just typed holds and the others follow it.
 - **A paused category with a stray space** is out of the plan but still drawn in Weekly routine: `routineView` and `staysHere` (`logic/routines.ts`) compare it untrimmed, core's `paused` trims. Done when: all three ask core.
 - **Removing a place** (`removePlace`, `logic/places.ts`): removing home leaves no home, and events keep the removed place's name. To decide: is the next place home, or does shed ask? And do its events lose the place, or is that asked too?

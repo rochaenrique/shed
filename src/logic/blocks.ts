@@ -5,11 +5,12 @@ import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core
 import type { PlanInput } from "@/core/schema";
 import { summedOccurrence, type Schedule } from "@/core/schedule";
 import { partsOf, shareMinutes } from "@/core/today";
-import { hasChildren, removeWork } from "@/core/work";
+import { hasChildren } from "@/core/work";
 import { skipBlock, skipChanges, skipEntries } from "@/core/skip";
 import type { BlockTime } from "./block-time";
 import { confirmDelete, type AskFor } from "./questions";
 import type { Mutator, RecordLog } from "./session";
+import { removeTasks } from "./task-edits";
 
 /**
  * A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026).
@@ -117,11 +118,7 @@ export function blockActions(
         d.locks = d.locks.filter((l) => l.workId !== workId);
       });
     if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
-    update((d) => {
-      const { work, removed } = removeWork(d.work, workId);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
+    update((d) => removeTasks(d, [workId]));
   };
   const starts = partsOf(b).map((x) => toClock(x.start));
   const undo = () => record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === b.date && starts.includes(e.block)));
