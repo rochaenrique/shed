@@ -46,7 +46,7 @@ export async function loadApp() {
   }));
   vi.doMock("@/lib/free-client", () => ({ createFreeChecker: () => ({ run: async () => null, dispose() {} }) }));
   vi.doMock("@/lib/graph-layout", async (original) => ({ ...(await original<object>()), layoutGraph: never }));
-  const [{ Planner }, layouts, slot, pomodoro, selection, marks, commands, dock, owner, garage] = await Promise.all([
+  const [{ Planner }, layouts, slot, pomodoro, selection, marks, commands, dock, owner, garage, split] = await Promise.all([
     planner(),
     import("@/logic/layouts"),
     import("@/components/planner/selection-slot"),
@@ -57,6 +57,7 @@ export async function loadApp() {
     import("@/logic/dock"),
     import("@/logic/selection-owner"),
     import("@/logic/garage-view"),
+    import("@/logic/steps-split"),
   ]);
   app = {
     Planner,
@@ -71,6 +72,8 @@ export async function loadApp() {
       marks.setMarks(null);
       marks.leaveBlock("");
       garage.closeGarageView();
+      split.splitDialog.open(null);
+      split.timesOpen.set(false);
       commands.takeCommandTarget();
     },
     state: () => ({

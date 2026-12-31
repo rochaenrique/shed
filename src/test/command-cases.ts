@@ -45,7 +45,8 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "progress-today-on": { run: ["progress-today-off"] },
   "progress-tasks-on": { run: ["progress-tasks-off"] },
   // a bar on it first
-  ...Object.fromEntries(["mark", "next", "again", "clear"].map((x) => [`task-step-${x}`, { run: ["task-step-bar"] }])),
+  ...Object.fromEntries(["mark", "next", "again", "clear", "times", "share", "fit", "length"].map((x) => [`task-step-${x}`, { run: ["task-step-bar"] }])),
+  "task-step-split": { run: ["task-step-bar", "task-step-bar"] },
   "day-sort-best": { run: ["day-sort-priority"] },
   "far-days-auto": { run: ["far-days-off"] },
   "graph-follow-on": { run: ["graph-follow-off"] },
@@ -88,6 +89,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
 };
 /** Nothing to see here even so, and why. A command that does nothing and isn't here fails. */
 const NOTHING: Record<string, string> = {
+  "task-step-times": "unfolds a part of the panel (steps-split.test.tsx)",
   "dates-today": "scrolls the dates, and nothing has a height here (date-nav.test.tsx)",
   "dates-month-prev": "scrolls the dates, and nothing has a height here (date-nav.test.tsx)",
   "dates-month-next": "scrolls the dates, and nothing has a height here (date-nav.test.tsx)",

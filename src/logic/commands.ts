@@ -232,6 +232,11 @@ export const COMMANDS: Command[] = [
   { id: "task-step-mark", title: "Mark how far the task is… (30, +5, an item's name)", group: "Do", keywords: "progress slide page stopped at checklist tick bar", arg: "mark how far" },
   { id: "task-step-next", title: "Tick the next item of the task's checklist", group: "Do", keywords: "progress step bar one more", arg: "tick the next item of" },
   { id: "task-step-again", title: "Checklist of a repeating task: starts again each time, or goes on where it was", group: "Do", keywords: "progress occurrence reset carry on", arg: "checklist starts again" },
+  { id: "task-step-times", title: "Time for each item of the task's checklist", group: "Do", keywords: "minutes per slide item length", arg: "time for each item of" },
+  { id: "task-step-share", title: "Checklist: share the task's time equally among its items", group: "Do", keywords: "minutes each split equal", arg: "share the time equally in" },
+  { id: "task-step-fit", title: "Checklist: fit the items' times in the task's length", group: "Do", keywords: "minutes scale shorten", arg: "fit the items' times in" },
+  { id: "task-step-length", title: "Checklist: make the task as long as its items together", group: "Do", keywords: "duration minutes sum grow", arg: "as long as its items:" },
+  { id: "task-step-split", title: "Make the checklist's items subtasks… (snakes)", group: "Do", keywords: "parts split divide time equal snakes", arg: "make subtasks of the checklist of" },
   { id: "task-step-clear", title: "Remove the task's checklist", group: "Do", keywords: "progress delete bar items", arg: "remove the checklist of" },
   { id: "task-start-now", title: "Start the task now, without waiting any longer", group: "Do", keywords: "dependency part early waits unlock open", arg: "start now" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"

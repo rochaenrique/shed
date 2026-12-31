@@ -13,6 +13,10 @@ import { runCommand } from "@/logic/commands";
 import { toggleDone } from "@/logic/log-edits";
 import type { RecordLog } from "@/logic/session";
 import { addBar, addStep, jumps, moveStep, placeStep, removeStep, renameStep, repeats, setAgain, setMark, setStepMax, startsAgain, stepAskDropped, stepName, stepsNow, stepsToAsk, toggleStep, typedStep, type RowMarks, type StepNow } from "@/logic/steps";
+import { canSplit, fitSteps, setStepMinutes, splitDialog, stepTimes, timesOpen } from "@/logic/steps-split";
+import { giveLength } from "@/logic/length";
+import { fmtMin } from "@/core/schedule";
+import { DurationField } from "./fields";
 import type { Switch as Setting } from "@/logic/switches";
 import { useDraftText } from "./use-draft-text";
 import { useNow, useToday } from "./use-now";
@@ -180,6 +184,7 @@ export function StepsSection({ w, id, inputs, log, set, record, today, color }: 
           <SlidersHorizontal />
         </Button>
       </div>
+      {now && !now.finished && w.steps && <StepTimes w={w} now={now.items} set={set} canSplit={canSplit(inputs, w)} />}
       {now?.all && !now.finished && (
         <Button size="xs" className="self-start" onClick={() => record(toggleDone(log, id, today))}>
           <Flag /> Everything is ticked: finish the task
@@ -193,6 +198,54 @@ export function StepsSection({ w, id, inputs, log, set, record, today, color }: 
         </label>
       )}
     </div>
+  );
+}
+
+/** How long each item takes, folded away: what each gets, together against the task's length, and making them subtasks. */
+function StepTimes({ w, now, set, canSplit: split }: { w: Work; now: StepNow[]; set: (fn: (w: Work) => void, key?: string) => void; canSplit: boolean }) {
+  const open = useSyncExternalStore(timesOpen.subscribe, timesOpen.get, () => false);
+  const t = stepTimes(w, now);
+  const off = t.length !== null && t.sum > 0 && t.sum !== t.length;
+  return (
+    <details open={open} onToggle={(e) => timesOpen.set(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Time for each item</summary>
+      <div className="mt-1 flex flex-col gap-1" role="group" aria-label="Time for each item">
+        {t.items.map(({ step: s, minutes, each, tight }) => (
+          <div key={s.id} className="flex items-center gap-2 pl-4">
+            <span className="min-w-0 flex-1 truncate">{stepName(s)}</span>
+            {each && (
+              <span className={cn("tabular-nums", tight ? "text-amber-300" : "text-muted-foreground")} title={tight ? "Hardly realistic: less than a minute for each" : undefined}>
+                {each}
+              </span>
+            )}
+            <DurationField unit="m" value={minutes ?? 0} min={0} presets={[]} placeholder="—" onChange={(m) => set((x) => setStepMinutes(x, s.id, m), `step-time-${s.id}`)} className="w-20" aria-label={`Time for ${stepName(s)}`} />
+          </div>
+        ))}
+        {t.says && <span className={cn("tabular-nums", t.length !== null && t.sum > t.length ? "text-amber-300" : "text-muted-foreground")}>{t.says}</span>}
+        <div className="flex flex-wrap gap-1">
+          {off && w.demand.kind === "fixed" && !w.workDays && (
+            <Button size="xs" variant="outline" onClick={() => set((x) => giveLength(x, t.make / 60))}>
+              Make the task {fmtMin(t.make)}
+            </Button>
+          )}
+          {off && t.whole && (
+            <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now))}>
+              Fit them in {fmtMin(t.length!)}
+            </Button>
+          )}
+          {!t.whole && t.length !== null && (
+            <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now, true))}>
+              Share {fmtMin(t.length)} equally
+            </Button>
+          )}
+          {split && (
+            <Button size="xs" variant="outline" onClick={() => splitDialog.open(w.id)}>
+              Make them subtasks…
+            </Button>
+          )}
+        </div>
+      </div>
+    </details>
   );
 }
 

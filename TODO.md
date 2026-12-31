@@ -15,7 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
-- [ ] **Progress you mark yourself: checklist and bars** (31 Dec 2026): in a task's panel, Checklist: type an item, "Slides 0/40" for a bar, or press the slider button. Drag the bar or type the number. After Done or Stop, a line above the day asks where you are; × puts it away. Rows in Today, Focus, Tasks and the small window: ring for what you marked, tint for the time done, percentages with the pointer on them; the ring button in each view turns both off. Palette: "Mark how far", "Tick the next item", "Add a progress bar". Taken: the line also offers the next items to tick, which is how Done suggests one; the ring and tint are on from the start. Still to come: time per item with the snakes, and the pace.
+- [ ] **Time per item, and the snakes** (31 Dec 2026): in a task's Checklist, "Time for each item": give each its time; it says "36s each" when that isn't realistic and offers to make the task longer or fit them in. "Make them subtasks…" opens the board: drag a snake's head, type the minutes, Equal parts, Let them fight, or raise "In all". Palette: "Time for each item", "Make its items subtasks". Taken: the snakes start from the items' own times when each has one, else equal; a part of 40m gets 45m in the plan, which the dialog says.
+- [ ] **Progress you mark yourself: checklist and bars** (31 Dec 2026): in a task's panel, Checklist: type an item, "Slides 0/40" for a bar, or press the slider button. Drag the bar or type the number. After Done or Stop, a line above the day asks where you are; × puts it away. Rows in Today, Focus, Tasks and the small window: ring for what you marked, tint for the time done, percentages with the pointer on them; the ring button in each view turns both off. Palette: "Mark how far", "Tick the next item", "Add a progress bar". Taken: the line also offers the next items to tick, which is how Done suggests one; the ring and tint are on from the start. Still to come: the pace.
 
 - [ ] **Wait for part of a task** (31 Dec 2026): in a task's panel, More settings → Waits for, press "all" on what it waits for: Half, or type 50%, 2h, 1h03. "Then this goes first" is there too. A new length of the other task: "Still 2h" or "50%: 4h", in the panel and in Issues. Nearly there (80% of it logged): "Start it now". Palette: "Waits for only", "goes first", "Start it now", and the two answers. Plan text: `after: 2h (50%) of Review then first`. Taken: "goes first" is a preference, not a rule; half of a project is planned a moment later than the rest, not instantly. **Success:** after two weeks, a past exam was begun before its review was finished.
 
@@ -109,8 +110,6 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **One kind of thing:** a checklist whose items can each have a bar with a maximum. A bar alone is a list of one. Items mean nothing to the planner.
 - Everything ticked: shed offers to finish the task, as a quick button there; it never finishes it by itself. Time and Done stay the main way.
 - **Repeating tasks:** a setting per list, start again each time or carry on.
-- **Make them subtasks:** ticked items aren't made; the time left is split equally, or by hand in a playful dialog (snakes that eat each other's time).
-- **Time for each item, folded away:** how much each would get, "36s a slide" when that isn't realistic, and "Make the task 2h35" or "Fit them in 2h".
 - **Pace:** ahead, behind, how much faster to go, how much time to add; graphs. So each tick and each move of a bar is kept with its time. All of it experimental.
 - **On the row:** the project's colour, with a ring. Time and marks both there, percentages on hover. In Today, Tasks, Focus and the small window, not on calendar blocks; a switch in Today and in Tasks.
 - **No friction:** updating it is one line after Done or Stop, never a dialog, and it hides when it isn't being updated.
@@ -121,7 +120,6 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - A bar in one press (a slider button beside "New item"). A length already counted (40 slides × 3m) gives the bar its 40.
 - Done on today's block ticks nothing, and may suggest a tick. Finishing the task shows it all complete, with the real marks kept.
 - Repeating: a list starts again, a single bar carries on; either can be switched.
-- **Snakes:** the minutes can also be typed, "Equal parts" is one press, and the total can be raised there.
 - **Pace just appears:** the graph and its line are simply there in the panel, nothing to accept or turn down. Adding the time is a small button beside the line.
 - **Pace of a project:** its tasks' together, in hours (slides and cards can't be added up): what each still needs at its own pace, those without marks as planned; it names the task that costs the most.
 

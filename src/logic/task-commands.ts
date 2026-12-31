@@ -14,7 +14,8 @@ import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
 import { startNow, toggleFirst } from "./waits-for";
-import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark } from "./steps";
+import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark, type StepNow } from "./steps";
+import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-split";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
 import { animationOf, canAnimate, setAnimation } from "./progress-animation";
@@ -60,6 +61,16 @@ const setEach = ({ update, many }: On, fn: (x: Work) => void) =>
 
 /** The one task alone, whatever else is selected. */
 const setOne = ({ update, t }: On, fn: (x: Work) => void) => update((d) => d.work.forEach((x) => x.id === t && fn(x)));
+
+/** An edit of the times its items were given; it says how they stand after it. */
+function stepTimesOn(on: On, fn: (x: Work, items: StepNow[]) => void) {
+  const s = stepsNow(on.inputs.work, on.log, on.t);
+  if (!s) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
+  const after = structuredClone(on.w);
+  fn(after, s.items);
+  setOne(on, (x) => fn(x, s.items));
+  on.blockTime.say?.(stepTimes(after, stepsNow([after], on.log, on.t)!.items).says || "None of its items has a time yet.");
+}
 
 /** A task's commands: on the selected one (selection.ts), else the one open in its panel or picked in Tasks. */
 const ON_TASK: Record<string, (on: On, id: string) => void> = {
@@ -156,6 +167,22 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     const to = !startsAgain(on.w.steps);
     setOne(on, (x) => setAgain(x, to));
     on.blockTime.say?.(to ? "Its checklist starts again each time." : "Its checklist goes on where it was.");
+  },
+  "task-step-times"(on) {
+    timesOpen.set(true);
+    on.screen.edit(on.t);
+  },
+  "task-step-share": (on) => stepTimesOn(on, (x, items) => fitSteps(x, items, true)),
+  "task-step-fit": (on) => stepTimesOn(on, (x, items) => fitSteps(x, items)),
+  "task-step-length": (on) =>
+    stepTimesOn(on, (x, items) => {
+      const { make } = stepTimes(x, items);
+      if (make) giveLength(x, make / 60);
+    }),
+  "task-step-split"(on) {
+    const s = splitOf(on.inputs, on.log, on.t, on.today);
+    if (typeof s === "string") on.blockTime.say?.(s);
+    else splitDialog.open(on.t);
   },
   "task-step-clear"(on) {
     if (!on.w.steps) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
