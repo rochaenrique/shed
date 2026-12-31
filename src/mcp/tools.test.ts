@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { acceptEntry } from "../core/accept";
-import { studentExample } from "../core/examples";
+import { EXAMPLES, remindersExample, studentExample } from "../core/examples";
 import * as H from "../core/history";
 import { viewLog } from "../core/log";
 import { exportPlanJSON, type PlanFile } from "../core/plan-file";
@@ -99,6 +99,53 @@ describe("MCP tools", () => {
     const un = T.fixTaskBlock(fx.file!, sched, row, "2026-12-09", undefined, 0, now);
     expect(H.headNode(un.file!.tree).inputs.locks.some((l) => l.workId === row.w.id && l.date === "2026-12-09")).toBe(false);
     expect(T.fixTaskBlock(f, sched, row, "2026-12-09", undefined, 1, now).file).toBeUndefined();
+  });
+});
+
+describe("MCP tools say what happened", () => {
+  type Row = Parameters<typeof T.checkIn>[1];
+  const rowOf = (s: Awaited<ReturnType<typeof T.solve>>, ref: string) => (T.findTask(s.input, s.sched, s.log, ref, START) as { row: Row }).row;
+
+  it("marking a repeating reminder done ticks it for that day, as Today does", async () => {
+    const f: PlanFile = { tree: H.createTree(remindersExample(START), 1), log: [] };
+    const s = await T.solve(f, now, solver);
+    const row = rowOf(s, "aligner");
+    const shown = (log: PlanFile["log"], date = START) => T.today(s.input, s.sched, log, date, now);
+    const r = T.markDone(f, row, START, false);
+    expect(r.text).toMatch(/^Ticked Change aligners/);
+    expect(shown(r.file!.log)).toContain("[x] Change aligners");
+    expect(shown(r.file!.log, "2026-12-17")).toContain("[ ] Change aligners");
+    expect(viewLog(r.file!.log).done.size).toBe(0);
+    expect(T.markDone(r.file!, row, START, false).file).toBeUndefined();
+    expect(shown(T.markDone(r.file!, row, START, true).file!.log)).toContain("[ ] Change aligners");
+    expect(T.markDone(f, row, START, true).file).toBeUndefined();
+    // checking it in is the same tick; there is no time to skip
+    expect(shown(T.checkIn(f, row, 0, START, undefined, "done", s.sched, now).file!.log)).toContain("[x] Change aligners");
+    expect(T.checkIn(f, row, 0, START, undefined, "skipped", s.sched, now).file).toBeUndefined();
+  });
+
+  it("skipping at a time with no block of the task saves nothing, and says when it is", async () => {
+    const f = fresh();
+    const s = await T.solve(f, now, solver);
+    const block = s.sched.days[0].sessions[0];
+    const row = rowOf(s, s.sched.buckets[block.bucketIndex].id);
+    const r = T.checkIn(f, row, 0, START, "03:00", "skipped", s.sched, now);
+    expect(r.file).toBeUndefined();
+    expect(r.text).toContain("Nothing was skipped");
+    expect(r.text).toContain(toClock(Math.round(block.start * 60)));
+    // time done where nothing was planned is still logged
+    expect(T.checkIn(f, row, 1, START, "03:00", "done", s.sched, now).file).toBeDefined();
+  });
+
+  it.each(EXAMPLES.map((e) => [e.label, e] as const))("every block shown can be skipped: %s", async (_, e) => {
+    const f: PlanFile = { tree: H.createTree(e.make(START), 1), log: [] };
+    const s = await T.solve(f, now, solver);
+    for (const d of s.sched.days.slice(0, 7)) {
+      const at = [...d.sessions.map((x) => ({ i: x.bucketIndex, start: Math.round(x.start * 60) })), ...(d.list ?? []).flatMap((x) => (x.at === undefined ? [] : [{ i: x.bucketIndex, start: x.at }]))];
+      // (a project's own hours have no row to find: TODO, the assistant's tools)
+      const tasks = at.filter((x) => !s.input.work.some((w) => w.parent === s.sched.buckets[x.i].id));
+      for (const x of tasks) expect(T.checkIn(f, rowOf(s, s.sched.buckets[x.i].id), 0, d.date, toClock(x.start), "skipped", s.sched, now).file).toBeDefined();
+    }
   });
 });
 

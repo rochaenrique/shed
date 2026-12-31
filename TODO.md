@@ -77,6 +77,22 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
+## The assistant's tools: what they lack (user, 31 Dec 2026)
+
+**The ask:** write down what the MCP server can't do yet that the app can. Not to be built now.
+
+**Today** (checked in the code, 31 Dec 2026): 11 tools (`src/mcp/build.ts`, `src/logic/assistant.ts`), on the app's own engine. They read a List day (its hours, its order, the time done), but:
+
+- **The timer and Pomodoro:** no tool starts, pauses or stops them, or says what is on. Done when: an assistant can start the timer on a task and stop it, the app shows it running, and the time is logged once.
+- **Switching a day** between List and Timeline, and saying how many hours it has. Done when: a tool does both, the app's Undo takes it back, and `shed_today` shows the change.
+- **How far a task is, in percent:** `shed_today` says "1h, 30m done", not "50% → 75%" (`way` in `core/list-day.ts` has it). Done when: a List day's lines give both numbers for a task with a length.
+- **A project with hours of its own** (the App release example's "App v2 launch") is in the day with its id, but no tool finds it by that id: `taskRows` leaves projects out. Done when: checking in, skipping and fixing its block work by the id shown.
+- **The version** the server gives is a fixed 0.1.0 (`build.ts`). Done when: it is the one in `package.json`.
+
+**To decide:** where a running timer is kept so the server can reach it: it only reads and writes the plan's files, and must work with the app closed. And whether the percent follows the app's % switch or is always given.
+
+---
+
 ## Progress animations (user idea, 25 Dec 2026)
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.

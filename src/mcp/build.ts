@@ -119,7 +119,7 @@ export function build() {
     "shed_check_in",
     {
       title: "Check in time on a task",
-      description: "Records time spent on a task, as ticking a block in Today. `task`: its id, name, or words that find exactly one. `at`: the planned block's start (HH:MM) to check that block in; without it, it's the day's total for the task. Outcome skipped with `at`: not now, the block's time goes to later and something else is planned there.",
+      description: "Records time spent on a task, as ticking a block in Today. `task`: its id, name, or words that find exactly one. `at`: the planned block's start (HH:MM) to check that block in; without it, it's the day's total for the task. Outcome skipped with `at`: not now, the block's time goes to later and something else is planned there; there must be a block of the task at that time. Reminders have no time: tick them with shed_mark_done.",
       inputSchema: z.object({ task: z.string(), hours: z.number().min(0).max(24), date: date.optional(), at: clock.optional(), outcome: z.enum(["done", "partial", "skipped"]).optional() }),
       annotations: write,
     },
@@ -132,7 +132,7 @@ export function build() {
   );
   tool(
     "shed_mark_done",
-    { title: "Mark a task done", description: "Marks a task finished whatever its estimate said (undo: open it again).", inputSchema: z.object({ task: z.string(), date: date.optional(), undo: z.boolean().optional() }), annotations: write },
+    { title: "Mark a task done", description: "Marks a task finished whatever its estimate said (undo: open it again). A repeating reminder is ticked for `date` only, and comes back on its next day.", inputSchema: z.object({ task: z.string(), date: date.optional(), undo: z.boolean().optional() }), annotations: write },
     ({ task, date: d, undo }) =>
       run(({ file, input, log, sched, n }) => {
         const f = T.findTask(input, sched, log, task, n.date);

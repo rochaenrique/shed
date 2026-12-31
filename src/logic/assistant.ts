@@ -27,7 +27,7 @@ import { entry, viewLog, type LogEntry } from "../core/log";
 import type { PlanFile } from "../core/plan-file";
 import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
 import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, todayFree, type KeptKind, type TaskHours } from "../core/insights";
-import { remindersOn } from "../core/reminders";
+import { doneToday, remindersOn, toggleDoneToday } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
 import { fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
@@ -275,9 +275,20 @@ export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
 
 /** Time spent on a task: a check-in, as ticking a block in Today. */
 export function checkIn(file: PlanFile, row: TaskRow, hours: number, date: ISODate, at: string | undefined, outcome: "done" | "partial" | "skipped", sched: Schedule | null, now: Now): ToolResult {
+  // a reminder is ticked, never planned: no time to log, no block to skip
+  if (row.w.reminder) return outcome === "done" ? markDone(file, row, date, false) : { text: `Nothing was saved: ${row.w.name} is a reminder, with no time to log or skip. Tick it with shed_mark_done.` };
   // skipping a planned block: as in the app, its time goes to later and something else takes its place (core/skip.ts)
   const start = at ? toMinutes(at) : undefined;
   const block = outcome === "skipped" && start !== undefined ? blocksOf(sched, row.w.id, date).find((b) => b.start === start) : undefined;
+  // no block there (the plan changed since the assistant read it): saying it was skipped would be false
+  if (sched && outcome === "skipped" && start !== undefined && !block) {
+    const listed = sched.days.find((d) => d.date === date)?.list?.filter((x) => sched.buckets[x.bucketIndex].id === row.w.id) ?? [];
+    // a List day has blocks only at the times fixed in it
+    if (!listed.some((x) => x.at === start)) {
+      const starts = [...blocksOf(sched, row.w.id, date).map((b) => b.start), ...listed.flatMap((x) => x.at ?? [])].map(toClock);
+      return { text: `Nothing was skipped: ${row.w.name} has no block at ${at} on ${day(date)}${starts.length ? `; it starts at ${starts.join(", ")}` : listed.length ? "; it's a List day, with no set time for it" : ", or at any other time that day"}.` };
+    }
+  }
   const input = H.headNode(file.tree).inputs;
   const skips = block ? skipEntries(input, row.w.id, date, [block]) : [];
   // a task at a set time can't go later: only logged, below
@@ -289,8 +300,12 @@ export function checkIn(file: PlanFile, row: TaskRow, hours: number, date: ISODa
   return { text: `Checked in ${fmtH(hours)} on ${row.w.name}, ${day(date)}${at ? ` at ${at}` : ""} (${outcome}).`, file: withLog(file, [e]) };
 }
 
-/** Marks a task finished (or not, with `undo`). */
+/** Marks a task finished (or not, with `undo`); a repeating reminder is ticked for that day, as in Today, and comes back on its next. */
 export function markDone(file: PlanFile, row: TaskRow, date: ISODate, undo: boolean): ToolResult {
+  if (row.w.reminder && row.w.repeat) {
+    if (doneToday(row.w, date, viewLog(file.log)) !== undo) return { text: `${row.w.name} ${undo ? "wasn't" : "is already"} ticked on ${day(date)}.` };
+    return { text: undo ? `${row.w.name} is no longer ticked on ${day(date)}.` : `Ticked ${row.w.name} for ${day(date)}. It repeats, so it comes back on its next day.`, file: withLog(file, toggleDoneToday(file.log, row.w, date)) };
+  }
   if (viewLog(file.log).done.has(row.w.id) !== undo) return { text: `${row.w.name} ${undo ? "wasn't marked done" : "is already done"}.` };
   return { text: undo ? `${row.w.name} is open again.` : `Marked ${row.w.name} done (${day(date)}).`, file: withLog(file, toggleDone(file.log, row.w.id, date)) };
 }
