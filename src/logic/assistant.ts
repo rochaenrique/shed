@@ -26,6 +26,8 @@ import type { PlanFile } from "../core/plan-file";
 import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
 import { moreInsights } from "../core/insights-more";
 import { moreShown, moreText } from "./insights-more";
+import { staleTasks } from "../core/stale";
+import { untouched } from "./stale";
 import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, todayFree, type KeptKind, type TaskHours } from "../core/insights";
 import { doneToday, remindersOn, toggleDoneToday } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
@@ -257,6 +259,8 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
   if (!x.rooms.length) out.push("  no deadline ahead");
   if (x.short) out.push(`  Doesn't fit in the plan: ${fmtH(x.short.hours)}`, ...list(x.short.tasks));
   if (x.free) out.push(`  With no task in the next 7 days: ${fmtH(x.free.hours)}: ${x.free.days.map((d) => `${day(d.date)} ${fmtH(d.hours)}`).join(", ")}`);
+  const stale = staleTasks(live, log, versions, now.date);
+  if (stale.length) out.push("", "Going stale (open tasks with no edit and no time logged):", ...stale.map((s) => `  ${live.work.find((w) => w.id === s.workId)?.name}: ${untouched(s)} [id ${s.workId}]`));
   out.push(...moreText(moreShown(moreInsights({ input, sched, log, range, now, x, versions }), now.date)));
   return out.join("\n");
 }

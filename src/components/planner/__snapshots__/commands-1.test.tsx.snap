@@ -741,6 +741,17 @@ exports[`what each command does > task-length-done 1`] = `
 
 exports[`what each command does > task-length-done, nothing selected 1`] = `[]`;
 
+exports[`what each command does > task-let-go 1`] = `
+[
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["“Grant proposal” is dropped and archived. Undo brings it back."]",
+  "plan.work.proposal.status: – → "dropped"",
+  "plan.work.proposal.archived: – → "2026-12-09"",
+]
+`;
+
+exports[`what each command does > task-let-go, nothing selected 1`] = `[]`;
+
 exports[`what each command does > task-set-deadline 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Deadline of Grant proposal”"]",

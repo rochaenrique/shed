@@ -30,6 +30,7 @@ import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection"
 import { addProject, addTaskBelow, nestTasks, removeTasks, stepTasks, unnestTasks } from "./task-edits";
 import { setMoreSettings } from "./task-panel";
 import { showDoneIn } from "./tree";
+import { letGo, letGoText } from "./stale";
 import { shows } from "./views";
 
 /** The commands on a task (commands.ts, `task-*`), and those that make one. */
@@ -310,6 +311,14 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     if (why) return blockTime.say?.(why);
     update(onWholePlan((d) => archiveWork(d, t, today)));
     blockTime.say?.(`“${w.name}” is archived. Undo, or Restore in the Archived view, brings it back.`);
+  },
+  "task-keep"(on) {
+    setEach(on, (x) => void (x.kept = on.today));
+    on.blockTime.say?.(`${on.many.length > 1 ? `${on.many.length} tasks are` : `“${on.w.name}” is`} kept: untouched counts from today.`);
+  },
+  "task-let-go"({ inputs, many, update, w, today, blockTime }) {
+    update(letGo(many, today));
+    blockTime.say?.(many.length > 1 ? `${many.length} tasks are dropped and archived (parts leave with their project). Undo brings them back.` : letGoText(w.name, inputs.work.some((x) => x.id === w.id && x.parent)));
   },
   "task-animation-car": animate,
   "task-animation-none": animate,

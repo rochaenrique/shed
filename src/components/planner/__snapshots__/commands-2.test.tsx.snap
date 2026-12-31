@@ -616,6 +616,13 @@ exports[`what each command does > small-window-left 1`] = `
 ]
 `;
 
+exports[`what each command does > stale-after 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “List a task as going stale after”"]",
+  "shows.focus: "nothing" → "input “15, or never”"",
+]
+`;
+
 exports[`what each command does > tab-2 1`] = `
 [
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week [timeline] graph","[selection]"]",

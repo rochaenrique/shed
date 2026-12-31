@@ -673,6 +673,8 @@ export const WorkSchema = z.object({
   archived: isoDate.optional(),
   /** Top level only: brought back from the archive on this day; its days count from here. */
   restored: isoDate.optional(),
+  /** Looked at and kept on this day (stale.ts): its days untouched count from here. Only Review reads it. */
+  kept: isoDate.optional(),
   /**
    * The picture its progress is shown with: "car" (logic/progress-animation.ts). Any word, so a plan with one from a
    * newer app still opens. On the project alone: not inherited, and nothing in the plan depends on it.
@@ -802,6 +804,8 @@ const PlanInputObject = z.object({
   coarse: z.enum(["auto", "always", "off"]).optional(),
   /** Finished work leaves the views and the planning after this many days (archive.ts); unset: 30 */
   archiveAfter: z.union([z.number().int().min(1).max(3650), z.literal("never")]).optional(),
+  /** An open task untouched for this many days is listed as going stale (stale.ts); unset: 15 */
+  staleAfter: z.union([z.number().int().min(1).max(3650), z.literal("never")]).optional(),
   /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import type { LogEntry } from "@/core/log";
 import { fmtH } from "@/core/schedule";
@@ -9,6 +9,7 @@ import { InfoTip, NativeSelect } from "./fields";
 import { ListerView, type ListRequest, type ListSection } from "./lister-view";
 import type { Mutator } from "@/logic/session";
 import { archiveAfter, archiveFinished, archiveList, deleteArchived, readArchiveDays, restoreArchived, setArchiveAfter } from "@/logic/archive";
+import { listUntouched, setStaleAfter, staleAfter } from "@/logic/stale";
 import { useToday } from "./use-now";
 
 /**
@@ -55,21 +56,37 @@ export function ArchiveView({ inputs, log, update, request, onRequestDone, onUnd
 
 /** Settings: after how many days finished work is archived. */
 export function ArchiveField({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const after = archiveAfter(inputs);
+  return (
+    <DaysField name="Archive finished work" days="Days until finished work is archived" after={archiveAfter(inputs)} usual={(on) => update((d) => archiveFinished(d, on))} set={(n) => update((d) => setArchiveAfter(d, n))}>
+      A task or project that has been finished this long leaves the views, the search and the planning. A finished part waits until its whole project is finished. Nothing is lost: Review still counts its hours, and the Archived view brings it back.
+    </DaysField>
+  );
+}
+
+/** Settings: after how many days an untouched task is listed as going stale. */
+export function StaleField({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  return (
+    <DaysField name="List untouched tasks" days="Days until an untouched task is listed" after={staleAfter(inputs)} usual={(on) => update((d) => listUntouched(d, on))} set={(n) => update((d) => setStaleAfter(d, n))}>
+      An open task with no edit and no time logged for this long is listed in Review, Going stale, to archive, keep or finish. The backlog, what repeats, and what starts or is fixed on a day to come aren&apos;t asked about.
+    </DaysField>
+  );
+}
+
+function DaysField({ name, days, after, usual, set, children }: { name: string; days: string; after: number | "never"; /** the usual number, or never */ usual: (on: boolean) => void; set: (n: number) => void; children: ReactNode }) {
   const [text, setText] = useState<string | null>(null);
   const read = text === null ? null : readArchiveDays(text);
   const save = () => {
     if (text === null) return;
-    if (read !== null) update((d) => setArchiveAfter(d, read));
+    if (read !== null) set(read);
     setText(null);
   };
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-      <span>Archive finished work</span>
+      <span>{name}</span>
       <NativeSelect
-        aria-label="Archive finished work"
+        aria-label={name}
         value={after === "never" ? "never" : "after"}
-        onChange={(v) => update((d) => archiveFinished(d, v !== "never"))}
+        onChange={(v) => usual(v !== "never")}
         options={[
           { value: "after", label: "After some days" },
           { value: "never", label: "Never" },
@@ -77,13 +94,11 @@ export function ArchiveField({ inputs, update }: { inputs: PlanInput; update: (m
       />
       {after !== "never" && (
         <label className="flex items-center gap-1">
-          <Input aria-label="Days until finished work is archived" inputMode="numeric" className="h-7 w-16 text-sm text-foreground" value={text ?? String(after)} aria-invalid={text !== null && read === null} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />
+          <Input aria-label={days} inputMode="numeric" className="h-7 w-16 text-sm text-foreground" value={text ?? String(after)} aria-invalid={text !== null && read === null} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />
           days
         </label>
       )}
-      <InfoTip>
-        A task or project that has been finished this long leaves the views, the search and the planning. A finished part waits until its whole project is finished. Nothing is lost: Review still counts its hours, and the Archived view brings it back.
-      </InfoTip>
+      <InfoTip>{children}</InfoTip>
     </div>
   );
 }

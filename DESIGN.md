@@ -223,7 +223,10 @@ With a rolling horizon the plan never ends, so finished work leaves it by itself
 - **A top-level item goes as a whole**, once everything in it is finished; its days count from the last part. A group with time of its own is finished only by its own mark.
 - **One place hides it:** the app reads `withoutArchived` (`logic/session.ts`, `inputs`; the MCP server the same), so views, search, the palette and compile need to know nothing (the engine gets the log without its entries too). What waited for it waits no more, and a date that followed it keeps the last one. `update` makes each edit on that plan and puts it back into the whole one (`editLive`): archived work, its place, its locks and the links to it stay, even when a view writes the whole list (Tasks as text, Plan text). `onWholePlan` marks the few edits meant for all of it (Restore, a new plan).
 - **What reads it all:** Review (hours by area, what got done), the Archived view, export, sync, branches.
-- **Not built:** a "going stale" list for work untouched for 15 days.
+- **Going stale** (built 31 Dec 2026; `core/stale.ts`, `logic/stale.ts`): an open task untouched for 15 days (`staleAfter`: another number, or "never") is listed in Review, with a line under the summary that goes there, never a notification.
+  - *Untouched* is worked out from the versions and the log: no edit of its own fields, no time logged, no mark on its checklist, not finished and reopened. Skipping it doesn't count as touching it. A plan with no older versions counts from the oldest one it has.
+  - *Not asked about:* groups (their parts are), the backlog (it has its own line), what repeats, reminders, and what has a day to come of its own: a start, or a fixed block. A start gone by counts as touched that day.
+  - *Archive* drops the task and puts it away at once, in one edit. A part of a project has *Drop* instead: it is archived with its project. *Keep* writes the day on the task (`kept`), and its days count from there; *Done* finishes it today. `kept` and the setting are read by Review alone, so they don't plan again (`relabel.ts`).
 
 ## 4. Scheduling engine
 

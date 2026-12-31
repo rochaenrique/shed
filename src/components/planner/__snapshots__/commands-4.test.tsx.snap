@@ -720,6 +720,16 @@ exports[`what each command does > task-did-earlier 1`] = `
 
 exports[`what each command does > task-did-earlier, nothing selected 1`] = `[]`;
 
+exports[`what each command does > task-keep 1`] = `
+[
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["“Grant proposal” is kept: untouched counts from today."]",
+  "plan.work.proposal.kept: – → "2026-12-09"",
+]
+`;
+
+exports[`what each command does > task-keep, nothing selected 1`] = `[]`;
+
 exports[`what each command does > task-nest 1`] = `
 [
   "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank letters course reading plants cal",

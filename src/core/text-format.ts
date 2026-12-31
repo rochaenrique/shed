@@ -351,7 +351,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // time on top of its parts. Unset settings are inherited from the parent.
 
 const NO_LENGTH_TEXT = "no length";
-const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "animation", "checklist", "checklist starts", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "kept", "animation", "checklist", "checklist starts", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -477,6 +477,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.doneWhenOver) kv("done when over", "yes");
     if (w.archived) kv("archived", w.archived);
     if (w.restored) kv("restored", w.restored);
+    if (w.kept) kv("kept", w.kept);
     if (w.animation) kv("animation", w.animation);
     if (w.where?.length) kv("where", w.where.join(", "));
     if (w.places?.length || w.commutes?.length) kv("at", [...(w.places?.length ? [placesText(w.places)] : []), ...routesText(w.commutes ?? [])].join(" or "));
@@ -869,7 +870,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       if (!["yes", "no", "true", "false"].includes(v)) errors.push(`${at("done when over")}: done when over must be yes or no.`);
       else if (v === "yes" || v === "true") w.doneWhenOver = true;
     }
-    for (const k of ["archived", "restored"] as const) {
+    for (const k of ["archived", "restored", "kept"] as const) {
       const f = dr.fields[k];
       if (f && !isDate(f.value)) errors.push(`${at(k)}: ${k} takes a date, e.g. 2026-12-10.`);
       else if (f) w[k] = f.value;

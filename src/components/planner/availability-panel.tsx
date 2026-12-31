@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, formatShort, todayISO } from "@/core/dates";
-import { ArchiveField } from "./archive-view";
+import { ArchiveField, StaleField } from "./archive-view";
 import { instantPlan } from "@/logic/switches";
 import { useSwitch, useKeymap } from "./use-stores";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
@@ -52,7 +52,7 @@ export function AvailabilityPanel({
 }) {
   const has = (x: AvailabilityPart) => parts.includes(x);
   // in Settings, a search leaves only what matches it (setting.tsx)
-  const datesShown = useAnyShown(["plan-start", "plan-end", "rolling-end", "past-days", "far-days", "archive-after", "instant-plan"]);
+  const datesShown = useAnyShown(["plan-start", "plan-end", "rolling-end", "past-days", "far-days", "archive-after", "stale-after", "instant-plan"]);
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
@@ -174,6 +174,9 @@ export function AvailabilityPanel({
         </Setting>
         <Setting id="archive-after">
           <ArchiveField inputs={inputs} update={update} />
+        </Setting>
+        <Setting id="stale-after">
+          <StaleField inputs={inputs} update={update} />
         </Setting>
         <Setting id="instant-plan">
           <InstantPlanField />

@@ -9,6 +9,7 @@ import { fmtH, fmtLogged } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
 import { reviewMore } from "@/logic/insights-more";
+import { reviewStale } from "@/logic/stale";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { Asleep } from "./selection-slot";
 import type { TaskInfo } from "@/logic/task-info";
@@ -41,6 +42,7 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
   if (!asleep && (Object.keys(live) as (keyof InsightsOf)[]).some((k) => live[k] !== seen[k])) setSeen(live);
   const x = useMemo(() => reviewInsights(seen), [seen]);
   const more = useMemo(() => reviewMore(seen, x), [seen, x]);
+  const stale = useMemo(() => reviewStale(seen), [seen]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
     setOpen((o) => {
@@ -55,7 +57,7 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "center" });
   };
-  return { x, more, today: seen.today, together: seen.together, open, toggle, go };
+  return { x, more, stale, today: seen.today, together: seen.together, open, toggle, go };
 }
 export type Shown = ReturnType<typeof useInsights>;
 

@@ -52,6 +52,7 @@ export const SETTINGS: Setting[] = [
     ["past-days", "Plan past days too", "what-if horizon before today try"],
     ["far-days", "Far days by week", "horizon long plan slow speed coarse weeks"],
     ["archive-after", "Archive finished work", "done old days never hide"],
+    ["stale-after", "List untouched tasks", "going stale old forgotten days remind list review never"],
     ["instant-plan", "Instant plan", "quick at once solver refine speed"],
   ]),
   ...of("settings", DAYS, [

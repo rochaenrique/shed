@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Going stale** (DESIGN §3.14; 31 Dec 2026): in Review, or Ctrl+K, "Review: going stale": the open tasks with no edit and no time logged for 15 days, each with Archive, Keep and Done; a line under the summary says how many. Settings, "List untouched tasks", has the days, or never. Taken: "Archive" drops it first (Undo brings it back whole); a part of a project has "Drop", as it leaves with its project; the backlog, what repeats, reminders and what starts or is fixed on a day to come aren't listed; skipping a task doesn't count as touching it.
 - [ ] **Review, the rest** (DESIGN §8.5; 31 Dec 2026): under what was there, eight more sections: when there is time ahead, when the work happens (squares by weekday and time), what holds work up, where more time could come from, how the routine holds, what gets done and what gets skipped, estimates and pace, keeping the plan up. Each has a command ("Review: …") and rows that open what is behind them; assistants get the same numbers. Adding a task like one you finished says what that one took. Taken: "what gets skipped" says nothing before 15 days with an accepted plan, so pick "Last 4 weeks"; the pace is that of the last two weeks.
 - [ ] **The small ones** (31 Dec 2026). *Quick add* (Ctrl+K, Ctrl+Enter): it stays open for the next task; × on any value takes its words out; "this evening", "for 3 days", "about 1h-2h", "after class", "para el viernes"; with nothing typed, "Like" has your last five tasks; bigger buttons on a touch screen. *Dates* of events, markers and changes take a name ("day before Exam") and say they won't follow it. *Another room for one day*: click the class in Calendar, "this one" or "from here on". *Pick a time*: a length for each pick. *Ctrl+K lines*: "no class next friday", "in 3 days". *Weekly routine*: after dragging a new time you type its name at once; Enter adds, Esc drops. *Tasks*: a long name takes a second line. *Tour*: a step for the lists. Fixed on the way: at phone width a fifth tab made every view wider than the screen. "Dragging a flight did nothing" was no bug: only planned work can be dragged, an event is moved by clicking it, "Another day".
 - **The assistant's tools** (31 Dec 2026): start, switch, pause and stop the timer or a pomodoro, also with the app closed (`timer.json` beside the plans); switch a day to a list with its hours and back; the day's lines in percent; a project with hours of its own found by its id. Taken: the percent is always given. Try: "start the timer on …" in Claude Code with the app open: it should show running at once. Restart Claude Code first, so it has the new tools.
@@ -267,10 +268,6 @@ All the questions first asked are answered in Review (DESIGN §8.5, the last eig
 - **"At most N hours of work" as a place to find time:** what such a limit costs isn't worked out apart from the rest.
 - **The part of each day's plan that was done, as a line.** The numbers by day are in "How much of the plan was kept".
 - **Fewer tables:** eight sections is a lot. To decide after some use: fold them, or keep only those with something to say.
-
-## Going stale (user, 18 Dec 2026)
-
-What was left of archiving (DESIGN §3.14): a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. To decide: archiving takes only finished or dropped work today, so "Archive" here would drop it first.
 
 ## Pomodoro: later ideas (user wish, 14 Dec 2026)
 

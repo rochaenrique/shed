@@ -446,6 +446,11 @@ export const COMMANDS: Command[] = [
   { id: "review-habits", title: "Review: what gets done, and what gets skipped", group: "Go to", keywords: "insights patterns weekday length time project ticking late" },
   { id: "review-estimates", title: "Review: estimates and pace", group: "Go to", keywords: "insights forecast finish accuracy last minute capacity worked" },
   { id: "review-upkeep", title: "Review: keeping the plan up", group: "Go to", keywords: "insights accepted re-plans times inbox flow" },
+  // open tasks nobody touched for a while (core/stale.ts)
+  { id: "review-stale", title: "Review: going stale", group: "Go to", keywords: "untouched forgotten old tasks archive keep done list" },
+  { id: "task-keep", title: "Keep the task: it isn't stale", group: "Do", keywords: "untouched days again reset still wanted review", arg: "keep" },
+  { id: "task-let-go", title: "Drop the task and archive it", group: "Do", keywords: "stale give up let go cancel untouched", arg: "let go of" },
+  { id: "stale-after", title: "List untouched tasks as going stale after… (days, or never)", group: "Do", keywords: "setting old forgotten remind" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

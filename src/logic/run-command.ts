@@ -17,6 +17,7 @@ import { dayResults } from "@/core/today";
 import { letOverlap, waitingGroups } from "@/core/waiting";
 import { setArchiveAfter } from "./archive";
 import { setBacklogLooked } from "./backlog-looked";
+import { readStaleAfter, setStaleAfter, staleAfter } from "./stale";
 import { blockNow, type BlockTime } from "./block-time";
 import { blockSays, blockStands, blockStatus, type Block, type BlockAction } from "./blocks";
 import { setDatesShape } from "./calendar-shape";
@@ -60,7 +61,7 @@ import { showing, showMode, showPomodoro, shows, showView } from "./views";
  */
 
 /** The parts of Review a command or the status bar opens it at. */
-export type ReviewPart = "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "pace" | "give" | MorePart;
+export type ReviewPart = "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "pace" | "give" | "stale" | MorePart;
 /** What can be asked of the list of what events may give (review-gives.tsx), on the row last used in it. */
 export type GiveAsk = "configure" | "never" | "shorter" | "skip" | "up" | "down" | "category";
 /** The views with dates to go through, and what one is asked for. */
@@ -235,6 +236,17 @@ const plan: Record<string, Run> = {
       });
       if (v) r.update((d) => setArchiveAfter(d, readArchiveAfter(v[0])!));
     })(),
+  "stale-after": (r) =>
+    void (async () => {
+      const v = await r.ask({
+        title: "List a task as going stale after",
+        hint: "A number of days with no edit and no time logged, or never. Review lists them, to archive, keep or finish.",
+        fields: [{ label: "Days", value: String(r.inputs ? staleAfter(r.inputs) : ""), placeholder: "15, or never" }],
+        check: ([x]) => (readStaleAfter(x) ? null : "A number of days (1 or more), or never."),
+        ok: "Set",
+      });
+      if (v) r.update((d) => setStaleAfter(d, readStaleAfter(v[0])!));
+    })(),
   "cycle-new"({ inputs, update, screen }) {
     if (!inputs) return;
     const made = uid();
@@ -335,7 +347,7 @@ const lists: Record<string, Run> = {
 };
 
 const review: Record<string, Run> = {
-  ...each(["review-overdue", "review-inbox", "review-summary", "review-where", "review-kept", "review-stages", "review-free", "review-off", "review-pace", "review-give", ...MORE_PARTS.map((p) => `review-${p}`)], ({ screen }, id) => screen.openReview(rest(id, "review-"))),
+  ...each(["review-overdue", "review-inbox", "review-summary", "review-where", "review-kept", "review-stages", "review-free", "review-off", "review-pace", "review-give", "review-stale", ...MORE_PARTS.map((p) => `review-${p}`)], ({ screen }, id) => screen.openReview(rest(id, "review-"))),
   "review-backlog"({ screen, planId }) {
     screen.openReview("backlog");
     setBacklogLooked(planId, todayISO());

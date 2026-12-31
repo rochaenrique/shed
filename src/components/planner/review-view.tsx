@@ -15,6 +15,8 @@ import type { VersionTree } from "@/core/history";
 import type { PlanInput, Work } from "@/core/schema";
 import { livePlan } from "@/logic/archive";
 import { setBacklogLooked } from "@/logic/backlog-looked";
+import { keepTask, letGo, staleEmpty, staleLine, untouched } from "@/logic/stale";
+import { toggleDone } from "@/logic/log-edits";
 import { useBacklogLooked, useReviewTogether } from "./use-stores";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
@@ -90,6 +92,10 @@ export function ReviewView({
   const hit = (name: string, id: string) => !find.query || matchesFind(find.query, name, info(id, name).project);
   const inbox = r.inbox.filter((w) => hit(w.name, w.id));
   const backlog = r.backlog.filter((w) => hit(w.name, w.id));
+  const stale = shown.stale.flatMap((s) => {
+    const w = live.work.find((x) => x.id === s.workId);
+    return w && hit(w.name, w.id) ? [{ ...s, w }] : [];
+  });
   const done = r.done.filter((d) => hit(d.work.name, d.work.id));
 
   return (
@@ -130,6 +136,14 @@ export function ReviewView({
               Looked through it
             </Button>
           )}
+        </p>
+      )}
+
+      {shown.stale.length > 0 && (
+        <p className="-mt-2 flex text-xs text-muted-foreground" data-testid="stale-line">
+          <button type="button" className="text-left hover:text-foreground hover:underline" title="Open the list, further down" onClick={() => runCommand("review-stale")}>
+            {staleLine(shown.stale.length, inputs)}
+          </button>
         </p>
       )}
 
@@ -248,6 +262,23 @@ export function ReviewView({
         ))}
       </Section>
 
+      <Section title={`Going stale (${stale.length})`} part="stale">
+        {stale.length === 0 && <Empty>{find.query && shown.stale.length ? "None with those words." : staleEmpty(inputs)}</Empty>}
+        {stale.map((s) => (
+          <Row key={s.workId} w={s.w} info={info(s.w.id, s.w.name)} onOpen={onOpen} note={untouched(s)}>
+            <Button size="xs" variant="ghost" title={s.part ? "Give it up. It is archived with its project" : "Give it up: dropped, and out of the views (Archived has it)"} onClick={() => update(letGo([s.workId], today))}>
+              {s.part ? "Drop" : "Archive"}
+            </Button>
+            <Button size="xs" variant="ghost" title="Still wanted: its days count from today again" onClick={() => update((d) => keepTask(d, s.workId, today))}>
+              Keep
+            </Button>
+            <Button size="xs" variant="ghost" title="It was finished already" onClick={() => record(toggleDone(log, s.workId, today))}>
+              Done
+            </Button>
+          </Row>
+        ))}
+      </Section>
+
       <Section title={`Done ${when} (${done.length})`}>
         {done.length === 0 && <Empty>Nothing finished yet.</Empty>}
         {done.map(({ work, date }) => (
@@ -299,7 +330,10 @@ function Row({ w, note, children, onOpen, info }: { w: Work; note?: string; chil
   return (
     // what Find leaves in is a match (view-find.tsx)
     <div data-found className="flex flex-wrap items-center gap-x-2 text-sm">
-      <TaskName info={info ?? { id: w.id, base: w.name, color: w.color }} onOpen={onOpen && (() => onOpen(w.id))} />
+      {/* the name keeps a width to be read in: what doesn't fit beside it goes below */}
+      <span className="flex min-w-0 flex-1 basis-40">
+        <TaskName info={info ?? { id: w.id, base: w.name, color: w.color }} onOpen={onOpen && (() => onOpen(w.id))} />
+      </span>
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
       {children && <span className="flex gap-0.5">{children}</span>}
     </div>
