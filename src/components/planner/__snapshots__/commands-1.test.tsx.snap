@@ -712,7 +712,7 @@ exports[`what each command does > task-repeat-stop 1`] = `
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*[selection]"]",
   "shows.focus: "nothing" → "select “Repeats”"",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
 ]
 `;
 

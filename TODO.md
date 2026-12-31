@@ -93,6 +93,102 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
+## Wait for part of a task (user, 31 Dec 2026; to build once the questions below are answered)
+
+**The ask:** "waits for" means all of the other task. Let it be part: 50%, 20%, 1h, 1h03. Example: start past exams once half the review is done, not after all of it.
+
+**Today** (checked in the code): `Work.after` is a list of ids; the solver opens what waits once the other's whole demand is planned (`core/model.ts`, the "done" switch; `compileDeps`). The amount can be a smaller one. One more set of switches is needed only when tasks wait for different parts of the same one.
+
+**Decided (user, 31 Dec 2026):**
+- It counts **time**, not progress marked by hand. A percentage stays a percentage when the length changes.
+- An amount longer than the task means all of it; what was typed is kept, for when the task grows again.
+- 50% of a project, or of a task with parts, is half of all its hours together.
+- It allows the task that waits; an option, off by default, also **prefers** it from then on (how strongly: to work out, linear, no new switches).
+- When it could open a little early (40% of 50%, or marked progress is already there), shed offers "Start it now" and never does it alone.
+
+**To decide:** what happens when the other task grows after it opened. Recommended: closed again if not started, open if started.
+
+**Done when:** "waits for 50% of Review" can be set in the panel, by a command and in the plan text, and reads back the same; a test has the plan start the exams on the day half is done; a plan with only whole waits is planned exactly as before; the speed budgets hold.
+
+---
+
+## Progress you mark yourself (user, 31 Dec 2026; to build once the questions below are answered)
+
+**The ask:** say where you stopped (slide 30 of 100, 3 of 5 items) without writing it in the notes, and see it on the task. Principle: simple by default, more within reach and never in the way.
+
+**Today** (checked in the code): only time logged, on List days also as a percentage. Close to it: a length can be counted ("40 slides × 3m", `demand.items`), which says how many but not how many are done.
+
+**Decided (user, 31 Dec 2026):**
+- **One kind of thing:** a checklist whose items can each have a bar with a maximum. A bar alone is a list of one. Items mean nothing to the planner.
+- Everything ticked: shed offers to finish the task, as a quick button there; it never finishes it by itself. Time and Done stay the main way.
+- **Repeating tasks:** a setting per list, start again each time or carry on.
+- **Make them subtasks:** ticked items aren't made; the time left is split equally, or by hand in a playful dialog (snakes that eat each other's time).
+- **Time for each item, folded away:** how much each would get, "36s a slide" when that isn't realistic, and "Make the task 2h35" or "Fit them in 2h".
+- **Pace:** ahead, behind, how much faster to go, how much time to add; graphs. So each tick and each move of a bar is kept with its time. All of it experimental.
+- **On the row:** the project's colour, with a ring. Time and marks both there, percentages on hover. In Today, Tasks, Focus and the small window, not on calendar blocks; a switch in Today and in Tasks.
+- **No friction:** updating it is one line after Done or Stop, never a dialog, and it hides when it isn't being updated.
+
+**To decide:** the row (sketches E to I of 31 Dec 2026); what the ring counts when items have bars; where the ticks are kept; when it counts as not updated.
+
+**Success** (user agreed, 31 Dec 2026): after two weeks "stopped at slide 30" is no longer in the notes, and a past exam was begun before its review was finished.
+
+---
+
+## The page from the open PDF (user idea, 31 Dec 2026; after "Progress you mark yourself")
+
+**The idea:** beside a bar that counts pages or slides, a button "From the open PDF" sets it to the page you are on.
+
+**Looked up, not tried (31 Dec 2026):**
+- **SumatraPDF: looks possible.** Its [DDE commands](https://www.sumatrapdfreader.org/docs/DDE-Commands) have a request, `[GetFileState()]`, that answers for the document in front with its path, `page` and `pageCount`, so the bar's maximum can be filled in too. The user's 3.6.1 doesn't have it (its name isn't in the program, while `GotoPage` is); the docs' example is from 3.7, not released yet, so it needs that version. Its settings file keeps a page per file as well, but is saved on opening, switching tabs and closing, so it can be behind.
+- **Chrome's own PDF viewer: no supported way found.** Reading the page box through Windows' accessibility might work and could break with any Chrome update; an extension would be a second thing to install and keep.
+- **Any app:** typing the number stays the way.
+
+**Would be:** desktop only, asked in `src-tauri` when the button is pressed, never in the background. The path of the file stays on the device.
+
+**Done when:** with a PDF open in SumatraPDF, one press sets page and maximum; closed, or too old, it says so and changes nothing.
+
+**To decide:** whether a bar remembers its PDF, so a press with another file in front asks first (recommended); whether it also offers it after Done or Stop.
+
+---
+
+## Small changes shed proposes (user idea, 31 Dec 2026; later, not thought through)
+
+shed says when a small change to the plan would help, and the user takes it or not. Example: a deadline is tight, and what waits for 50% of a task would fit if it started at 40%. It never changes the plan by itself. **To decide:** which changes are worth proposing, where they show, and how often, so it doesn't nag. Near it: the fixes Review gives when there is too much work.
+
+---
+
+## Previews of the day, the week and the month (user idea, 31 Dec 2026; not thought through, no interview yet)
+
+**The idea:** the first time you open shed in a day, a small notice, "See today's preview". It opens a short page of what the day is, from what shed already knows:
+- today's hours of work, exercise and free time, and a short list of tasks;
+- whether today is critical for the plan, or could be taken off with everything still done;
+- what finishing today gives: this task to 60%, this project to 40%, hours caught up;
+- what was left from yesterday, and tasks still to be planned;
+- for a week or a month: its deadlines, events and markers.
+
+It can be opened at any time, for tomorrow too.
+
+**Known already:**
+- It should be one thing with Review, not a second one beside it: Review is crowded and probably needs to be arranged again first.
+- Someone still up after midnight isn't starting a new day, so no notice then.
+
+**Today:** most of the numbers exist (Review's summary, Catch up, free time and "What if I take it off?", in `core/insights.ts` and `core/free-time.ts`). Nothing knows that it is the first time the app opens in a day.
+
+**To decide, in an interview before building:** nearly everything, among it when a day starts, what it leaves out, and what stays in Review.
+
+---
+
+## The small window: four changes (user, 31 Dec 2026)
+
+**Today** (checked in the code, 31 Dec 2026): `now-window.tsx` and `now_window` in `src-tauri/src/lib.rs`, DESIGN §8.10. The user likes the colour bar and that it fades when paused: both stay.
+
+- **The colour bar follows the window's edge.** It is a straight 4 px strip inside a square 1 px border, while Windows most likely rounds the window's corners (to check on the real window). Done when: at 100%, 125% and 150% display scale, no gap or cut corner shows between the bar, the border and the window's edge.
+- **It can't be scrolled.** With two fingers on a touchpad the content moves both ways; a mouse wheel doesn't do it. Cause not found yet: most likely content a little larger than the window, or the web view's own overscroll. Done when: two fingers move nothing, in any direction, with long names and at the three scales.
+- **See-through, and how much.** The window is opaque now. A slider in Desktop settings, and palette commands. Taken unless the user says otherwise: only the background fades and the text stays solid; 0 to 70%, starting at 25%. It needs a window made transparent, which can lose the system's shadow and rounded corners: do it together with the colour bar. Done when: another window shows through, the text reads well over a white one, and the choice is kept.
+- **Time left as the large number, on List days too.** A block on a Timeline day counts down; with the timer on, the large number is the time worked, and what's left is small below. Wanted: what is left of the task's time today is the large one, on both kinds of day, and pressing it turns it into time worked and back. Taken unless the user says otherwise: the choice is kept; past zero it says "5m over"; with no time planned for the task it shows time worked; a pomodoro keeps its own countdown. The number has to be a button, as the rest of the window drags it; a palette command does the same. Done when: a test has each case, and a press switches it on both kinds of day.
+
+---
+
 ## Progress animations (user idea, 25 Dec 2026)
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.

@@ -398,51 +398,61 @@ export function TaskEditor(p: {
             : "fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
         }
       >
-        <div className="flex items-start gap-2">
-          <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: t.color }} />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {w && !generated ? (
-              // where it is in the tree: its parents, its place among their parts, and moving it
-              <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
-                <span className="truncate" title="Where it is in Tasks">
-                  {t.place}
+        {/* where it is, with its colour and the panel's buttons; the name below has the whole width, and wraps (user, 31 Dec 2026) */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-start gap-2">
+            <span className="mt-1.5 inline-block size-3 shrink-0 rounded-full" style={{ background: t.color }} />
+            <div className="flex min-h-6 min-w-0 flex-1 flex-col justify-center">
+              {w && !generated ? (
+                // where it is in the tree: its parents, its place among their parts, and moving it
+                <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
+                  <span className="truncate" title="Where it is in Tasks">
+                    {t.place}
+                  </span>
+                  <button type="button" aria-label="Move up" title="Move up (past its first sibling, into the project or group above)" disabled={!canStep(inputs.work, w.id, -1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, -1))}>
+                    <ArrowUp className="size-3" />
+                  </button>
+                  <button type="button" aria-label="Move down" title="Move down (past its last sibling, into the project or group below)" disabled={!canStep(inputs.work, w.id, 1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, 1))}>
+                    <ArrowDown className="size-3" />
+                  </button>
+                  <button type="button" className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlacing(true)}>
+                    Move to…
+                  </button>
                 </span>
-                <button type="button" aria-label="Move up" title="Move up (past its first sibling, into the project or group above)" disabled={!canStep(inputs.work, w.id, -1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, -1))}>
-                  <ArrowUp className="size-3" />
-                </button>
-                <button type="button" aria-label="Move down" title="Move down (past its last sibling, into the project or group below)" disabled={!canStep(inputs.work, w.id, 1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, 1))}>
-                  <ArrowDown className="size-3" />
-                </button>
-                <button type="button" className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlacing(true)}>
-                  Move to…
-                </button>
-              </span>
-            ) : (
-              t.project !== null && <span className="text-[11px] text-muted-foreground">{t.project}</span>
+              ) : (
+                t.project !== null && <span className="text-[11px] text-muted-foreground">{t.project}</span>
+              )}
+            </div>
+            {p.onPin && (
+              <Button size="xs" variant="ghost" onClick={p.onPin} title="Keep this task open in a tab of its own while Selection follows what you click">
+                Pin
+              </Button>
             )}
-            {w && !generated ? (
-              <input
-                data-task-name={w.id}
-                value={nameText.value}
-                onChange={nameText.onChange}
-                onBlur={nameText.onBlur}
-                className="w-full rounded border border-transparent bg-transparent px-1 text-base font-semibold hover:border-border focus:border-border focus:outline-none"
-                aria-label="Name"
-              />
-            ) : (
-              <h3 className="text-base leading-snug font-semibold break-words">
-                <TaskName info={taskInfoLookup(inputs, sched)(workId, name)} />
-              </h3>
-            )}
-          </div>
-          {p.onPin && (
-            <Button size="xs" variant="ghost" onClick={p.onPin} title="Keep this task open in a tab of its own while Selection follows what you click">
-              Pin
+            <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
+              <X />
             </Button>
+          </div>
+          {w && !generated ? (
+            <textarea
+              data-task-name={w.id}
+              rows={1}
+              value={nameText.value}
+              // a name is one line, however many it takes to show
+              onChange={(e) => nameText.onChange({ target: { value: e.target.value.replace(/\s*[\r\n]+\s*/g, " ") } })}
+              onBlur={nameText.onBlur}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                nameText.flush();
+              }}
+              className="-mx-1 field-sizing-content resize-none rounded border border-transparent bg-transparent px-1 text-base leading-snug font-semibold break-words hover:border-border focus:border-border focus:outline-none"
+              aria-label="Name"
+            />
+          ) : (
+            <h3 className="text-base leading-snug font-semibold break-words">
+              <TaskName info={taskInfoLookup(inputs, sched)(workId, name)} />
+            </h3>
           )}
-          <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
-            <X />
-          </Button>
         </div>
 
         {/* a block and its task are different things: what each button changes is the group it's in (22 Dec 2026) */}

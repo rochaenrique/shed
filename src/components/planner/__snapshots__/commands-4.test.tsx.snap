@@ -503,7 +503,7 @@ exports[`what each command does > project-new 1`] = `
   "app.selection.block.end: 795 → gone",
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
   "plan.work.0011r4k.id: – → "0011r4k"",
   "plan.work.0011r4k.name: – → "Project 8"",
   "plan.work.0011r4k.color: – → "#a3e635"",
@@ -628,7 +628,7 @@ exports[`what each command does > task-add-below 1`] = `
   "app.selection.block.end: 795 → gone",
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
   "plan.work.0011r4k.id: – → "0011r4k"",
   "plan.work.0011r4k.name: – → """,
   "plan.work.0011r4k.color: – → "#a3e635"",
@@ -670,7 +670,7 @@ exports[`what each command does > task-deadline-week, nothing selected 1`] = `[]
 exports[`what each command does > task-details 1`] = `
 [
   "app.selection.panel: null → "task"",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
 ]
 `;
 

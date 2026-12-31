@@ -26,6 +26,18 @@ function meeting(): PlanInput {
 const saved = () => JSON.parse(screen.getByTestId("plan").textContent!)[0];
 
 describe("the task panel", () => {
+  it("the name is one line to save, however many it shows on: Enter saves it, pasted line breaks are spaces", () => {
+    render(<Harness start={meeting()} />);
+    const name = screen.getByRole("textbox", { name: "Name" }) as HTMLTextAreaElement;
+    expect(name.tagName).toBe("TEXTAREA");
+    act(() => void fireEvent.change(name, { target: { value: "Prepare questions\n for the office" } }));
+    expect(name.value).toBe("Prepare questions for the office");
+    let went = true;
+    act(() => void (went = fireEvent.keyDown(name, { key: "Enter" })));
+    expect(went).toBe(false);
+    expect(saved().name).toBe("Prepare questions for the office");
+  });
+
   it("a reminder every N days counts from when it's done or stays on its dates; the one due next follows its ticks", () => {
     const p = emptyPlan(today);
     const w = { id: "m", name: "Change filter", color: "#888", demand: { kind: "fixed" as const, hours: 0 }, reminder: { minutes: 5 }, repeat: { every: 10 }, start: today };

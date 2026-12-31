@@ -94,6 +94,25 @@ test("F2 renames the task the palette points at", async ({ page }) => {
   await expect(name).toHaveValue("Renamed by F2");
 });
 
+test("a long name in the task's panel shows whole: it wraps, below the panel's buttons", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await palette(page).getByLabel("Search tasks").fill("physics");
+  await page.keyboard.press("Enter");
+  const name = page.locator("[data-task-name]");
+  await expect(name).toBeVisible();
+  const one = (await name.boundingBox())!.height;
+  const long = "Prepare questions for the international office about the exchange, the courses and the rooms";
+  await name.fill(long);
+  await name.press("Enter");
+  await expect(name).toHaveValue(long);
+  expect((await name.boundingBox())!.height).toBeGreaterThan(one * 1.5);
+  expect(await name.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  const close = (await page.getByRole("region", { name: /^Edit / }).getByRole("button", { name: "Close", exact: true }).boundingBox())!;
+  expect((await name.boundingBox())!.y).toBeGreaterThanOrEqual(close.y + close.height - 1);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
 test("single-letter keys work when no text box has focus (D: done, Delete)", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Control+k");

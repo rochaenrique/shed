@@ -629,7 +629,7 @@ exports[`what each command does > task-find 1`] = `
   "app.selection.row: "" → "proposal"",
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
 ]
 `;
 
@@ -647,7 +647,7 @@ exports[`what each command does > task-group 1`] = `
   "app.selection.block.end: 795 → gone",
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
   "plan.work.0011r4k.id: – → "0011r4k"",
   "plan.work.0011r4k.name: – → "New group"",
   "plan.work.0011r4k.color: – → "#60a5fa"",
@@ -672,7 +672,7 @@ exports[`what each command does > task-move-up, nothing selected 1`] = `[]`;
 exports[`what each command does > task-rename 1`] = `
 [
   "app.selection.panel: null → "task"",
-  "shows.typing: [] → ["textarea “Notes”"]",
+  "shows.typing: [] → ["textarea “Name”","textarea “Notes”"]",
 ]
 `;
 
