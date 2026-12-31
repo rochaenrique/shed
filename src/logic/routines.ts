@@ -1,5 +1,5 @@
 import { addDays, todayISO } from "@/core/dates";
-import { DEFAULT_ROUTINE, packingSuggestions, rangeOverlaps, removeRoutine, routineList, type RangeOverlap } from "@/core/routines";
+import { DEFAULT_ROUTINE, packingSuggestions, pauseKeys, paused, rangeOverlaps, removeRoutine, routineList, type RangeOverlap } from "@/core/routines";
 import type { PlanInput, Week } from "@/core/schema";
 import { validZone } from "@/core/text-format";
 import type { Mutator } from "./session";
@@ -24,7 +24,7 @@ export function routineColor(inputs: Pick<PlanInput, "routines">, id: string): s
 export const routineRows = (inputs: PlanInput) =>
   routineList(inputs).map((r) => ({ id: r.id, name: r.name, isDefault: !!r.isDefault, color: r.isDefault ? undefined : routineColor(inputs, r.id), ranges: (inputs.ranges ?? []).filter((g) => g.routine === r.id).length }));
 
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Is there a routine with that name already? */
 export const routineNamed = (inputs: PlanInput, name: string) => routineList(inputs).some((r) => sameName(r.name, name));
 
@@ -61,7 +61,7 @@ export function routineView(inputs: PlanInput, id: string): PlanInput {
   if (id === DEFAULT_ROUTINE) return { ...inputs, events: inputs.events.filter((e) => e.routine === undefined || e.routine === DEFAULT_ROUTINE).map(({ routine: _r, ...e }) => (void _r, e)) };
   const r = (inputs.routines ?? []).find((x) => x.id === id);
   const week: Week = r?.week ?? planWeek(inputs.capacity);
-  const pauses = new Set((r?.pauses ?? []).map((p) => p.toLowerCase()));
+  const day = { pauses: pauseKeys(r?.pauses) };
   const { weekGrid: _g, workCap: _c, ...cap } = inputs.capacity;
   void _g;
   void _c;
@@ -69,7 +69,7 @@ export function routineView(inputs: PlanInput, id: string): PlanInput {
     ...inputs,
     capacity: { ...cap, ...week },
     // the routine's events show as every week's (their days are its ranges)
-    events: inputs.events.filter((e) => (e.routine === id || (e.routine === undefined && !pauses.has(e.category.toLowerCase()) && !pauses.has(e.id.toLowerCase())))).map(({ routine: _r, ...e }) => (void _r, e)),
+    events: inputs.events.filter((e) => (e.routine === id || (e.routine === undefined && !paused(e, day)))).map(({ routine: _r, ...e }) => (void _r, e)),
   };
 }
 
@@ -127,8 +127,7 @@ export function staysHere({ inputs, current }: Belongs, id: string, to: string):
   if (to === current) return true;
   if (to !== SHARED) return false;
   const ev = inputs.events.find((x) => x.id === id)!;
-  const pauses = new Set((inputs.routines?.find((r) => r.id === current)?.pauses ?? []).map((p) => p.toLowerCase()));
-  return !pauses.has(ev.category.toLowerCase()) && !pauses.has(ev.id.toLowerCase());
+  return !paused({ ...ev, routine: undefined }, { pauses: pauseKeys(inputs.routines?.find((r) => r.id === current)?.pauses) });
 }
 
 /** The event only on that routine's days, or (SHARED) on every routine's. */

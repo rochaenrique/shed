@@ -355,7 +355,6 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and t
 ### Bugs found while the logic was moved (23 Dec 2026, checked in the code)
 They were there before and were kept, as those steps only move code. Each is fixed in a commit of its own, with a test that fails without the fix.
 
-- **A paused category with a stray space** is out of the plan but still drawn in Weekly routine: `routineView` and `staysHere` (`logic/routines.ts`) compare it untrimmed, core's `paused` trims. Done when: all three ask core.
 - **Removing a place** (`removePlace`, `logic/places.ts`): removing home leaves no home, and events keep the removed place's name. To decide: is the next place home, or does shed ask? And do its events lose the place, or is that asked too?
 - **"Partly done" with 5 minutes** (it rounds to none) is Skip in Today: the time goes to later and something else takes its place. From Selection it only notes a skip (`checkinBlock`, `logic/blocks.ts`). Done when: both do what Skip does.
 

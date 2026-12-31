@@ -81,6 +81,11 @@ describe("which routine an event belongs to", () => {
     leaveOut(d, "trip", "lunch");
     expect(d.routines![0].pauses).toEqual(["lunch"]);
     expect(staysHere(trip, "lunch", SHARED)).toBe(false);
+    // a stray space in the category or in what is paused changes nothing: the plan leaves it out, and so does the grid
+    d.events[0].category = "Meal ";
+    d.routines![0].pauses = [" meal"];
+    expect([routineView(d, "trip").events.map((e) => e.id), staysHere(trip, "lunch", SHARED)]).toEqual([[], false]);
+    expect(routineSettings(d, "trip").categories).toEqual([{ name: "Meal ", paused: true }]);
     copyToRoutine(d, d, "class", "home", "new");
     expect(d.events.at(-1)).toEqual({ id: "new", title: "SO", category: "class", weekdays: [0], start: "09:00", end: "11:00", routine: "home" });
     giveToRoutine(d, "class", SHARED);

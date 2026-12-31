@@ -135,7 +135,7 @@ function resolve(input: RoutineInput, date: ISODate): DayRoutine {
   const around = covering.filter((r) => (winner ? strictlyContains(r, winner) : !inner.includes(r))).sort((a, b) => length(a) - length(b));
   const chain = [...(winner ? [winner] : []), ...around];
   const pick = <K extends "place" | "tz" | "dayKind">(k: K) => chain.map((r) => routines.get(r.routine)![k]).find((v) => v !== undefined);
-  const pauses = [...new Set(chain.flatMap((r) => routines.get(r.routine)!.pauses ?? []).map((p) => p.trim().toLowerCase()))];
+  const pauses = [...new Set(chain.flatMap((r) => pauseKeys(routines.get(r.routine)!.pauses)))];
   const place = pick("place");
   const tz = pick("tz");
   const kind = pick("dayKind");
@@ -150,10 +150,13 @@ export function routineAllows(e: Pick<CalendarEvent, "id" | "category" | "routin
   return !paused(e, day);
 }
 
-/** A plan-wide event this day's routine pauses (as a holiday cancels it). */
-export function paused(e: Pick<CalendarEvent, "id" | "category" | "routine">, day: DayRoutine): boolean {
+/** What a routine pauses (`pauses`), as it is compared: in any case, stray spaces ignored. */
+export const pauseKeys = (pauses: readonly string[] | undefined): string[] => (pauses ?? []).map((p) => p.trim().toLowerCase());
+
+/** A plan-wide event this day's routine pauses (as a holiday cancels it). `pauses`: as `pauseKeys` gives them. */
+export function paused(e: Pick<CalendarEvent, "id" | "category" | "routine">, day: Pick<DayRoutine, "pauses">): boolean {
   if (e.routine !== undefined || !day.pauses.length) return false;
-  return day.pauses.includes(e.id.toLowerCase()) || (!!e.category && day.pauses.includes(e.category.trim().toLowerCase()));
+  return day.pauses.includes(e.id.trim().toLowerCase()) || (!!e.category && day.pauses.includes(e.category.trim().toLowerCase()));
 }
 
 /** For "every N days": the day it counts from. */
