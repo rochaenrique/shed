@@ -6,7 +6,7 @@ import { FocusStage } from "./progress-animation";
 import { Tomato } from "./pomodoro-face";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
-import { takesLabel } from "@/logic/event-takes";
+import { takesFromList, takesLabel } from "@/logic/event-takes";
 import { progressInToday, timerOnTimeline } from "@/logic/switches";
 import { rowMarksOf, type RowMarks } from "@/logic/steps";
 import { RowMarksSwitch, RowRing, RowSays, StepAsk, StepRing, tint } from "./steps";
@@ -529,6 +529,7 @@ export function TodayView({
           name={rowName(r)}
           far={r.kind === "session" ? far(r.workId) : null}
           list={isList}
+          takes={isList && r.kind === "event" ? takesFromList(inputs, date, r.event) : undefined}
           onEvent={r.kind === "event" ? eventActions(r) : undefined}
           events={inputs.events}
           color={colorOf(r)}
@@ -1055,6 +1056,7 @@ export function TodayView({
             color={colorOf(openedEvent)}
             events={inputs.events}
             list={isList}
+            takes={isList ? takesFromList(inputs, date, openedEvent.event) : undefined}
             onEvent={eventActions(openedEvent)}
             onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
             onClose={() => {
@@ -1515,12 +1517,12 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
 }
 
 /** What can be done to an event's occurrence, this day only: the row's buttons, and Selection's. */
-function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List day: it takes nothing of the hours, unless said */ list?: boolean; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
+function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List day: it takes some of its hours */ list?: boolean; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
   return (
     <>
       {list && !r.event.commute && (
-        <Button size="xs" variant="ghost" title="An event takes nothing of a List day's hours, unless you say so: all of it, or part" onClick={() => onEvent("takes")}>
-          {r.event.takes ? "Takes…" : "Takes time from the day…"}
+        <Button size="xs" variant="ghost" title="How much of this List day's hours it takes: by itself, what of it falls in your work hours" onClick={() => onEvent("takes")}>
+          Takes…
         </Button>
       )}
       {!list && !r.past && !r.event.commute && <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => onEvent("free", a)} />}
@@ -1552,6 +1554,7 @@ function EventDetail({
   color,
   events,
   list,
+  takes,
   onEvent,
   onEdit,
   onClose,
@@ -1562,6 +1565,8 @@ function EventDetail({
   events: PlanInput["events"];
   /** on a List day */
   list?: boolean;
+  /** minutes it takes from the List day */
+  takes?: number;
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   onEdit?: () => void;
   onClose: () => void;
@@ -1582,7 +1587,7 @@ function EventDetail({
       </p>
       {note && <p className="text-xs text-sky-300">{note.detail}</p>}
       {r.event.freeFrom !== undefined && <p className="text-xs text-emerald-300">{workingLabel(r.event)}</p>}
-      {list && <p className="text-xs text-muted-foreground">{takesLabel(r.event.takes) ?? "takes nothing of the day's hours"}</p>}
+      {list && <p className="text-xs text-muted-foreground">{takesLabel(takes) ?? "takes nothing of the day's hours"}</p>}
       {onEvent && (
         <div className="flex flex-wrap gap-1" role="toolbar" aria-label="This day only">
           <EventActions row={r} list={list} onEvent={onEvent} />
@@ -1638,6 +1643,8 @@ function AgendaItem(p: {
   onOpen?: () => void;
   /** on a List day */
   list?: boolean;
+  /** minutes it takes from the List day */
+  takes?: number;
   /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
@@ -1735,9 +1742,9 @@ function AgendaItem(p: {
               {workingLabel(r.event)}
             </span>
           ) : null}
-          {p.list && takesLabel(r.event.takes) && (
+          {p.list && takesLabel(p.takes) && (
             <span className="text-xs text-amber-200/80" title="Of the hours this List day has">
-              {takesLabel(r.event.takes)}
+              {takesLabel(p.takes)}
             </span>
           )}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}

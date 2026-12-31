@@ -63,11 +63,22 @@ export const daysName = (dates: ISODate[], today: ISODate) => (dates.length === 
 /** Really worked on a day so far. */
 export const workedHours = (log: LogEntry[], date: ISODate) => workedOn(viewLog(log)).get(date) ?? 0;
 
+/** What the day's week gives it, before what its events are said to take; null when that's what it has. A List day whose hours were typed can go back to it. */
+export function hoursByWeek(inputs: PlanInput, date: ISODate): number | null {
+  const k = kindOn(inputs, date);
+  return k.kind === "list" && k.hours !== undefined ? Math.max(0, offeredHours(inputs, date) - eventTakes(inputs, date)) : null;
+}
+/** List days with their hours from their week again: they follow it, and its events. */
+export function followWeek(p: Pick<Switching, "inputs" | "update" | "resolve" | "today">, all: ISODate[]) {
+  const dates = all.filter((x) => hoursByWeek(p.inputs, x) !== null);
+  if (dates.length) changeDays(p, dates, (d) => setDayKind(d, dates, "list", () => undefined, uid));
+}
+
 /** The hours a day is offered when it becomes a List day; for today, what's left of them from now. */
 export function hoursToOffer(p: Pick<Switching, "inputs" | "sched" | "log" | "today" | "now" | "onTimer">, date: ISODate): number {
   const k = kindOn(p.inputs, date);
   const worked = date === p.today ? workedHours(p.log, date) + (p.onTimer ?? 0) : 0;
-  const of = k.hours ?? offeredHours(p.inputs, date);
+  const of = (k.kind === "list" ? k.hours : undefined) ?? offeredHours(p.inputs, date);
   const left = Math.max(0, of - worked);
   if (date !== p.today || k.kind === "list") return Math.floor(left * 4 + 1e-6) / 4;
   // the free time still ahead, on a day that had clock times
@@ -97,22 +108,28 @@ export async function makeListDays(p: Switching, dates: ISODate[]): Promise<bool
   const isToday = one && dates[0] === p.today;
   const worked = isToday ? workedHours(p.log, p.today) + (p.onTimer ?? 0) : 0;
   const offer = one ? hoursToOffer(p, dates[0]) : null;
+  // the number offered is what the day has by itself: kept, the day goes on following its week
+  const asWeek = one && offer !== null && (!isListDay(p.inputs, dates[0]) || kindOn(p.inputs, dates[0]).hours === undefined) && Math.abs(offer - Math.max(0, offeredHours(p.inputs, dates[0]) - worked)) < 0.25;
+  const takes = one ? eventTakes(p.inputs, dates[0]) : 0;
   const a = await p.ask({
     title: isToday ? "How long will you work today, from now?" : one ? `Hours for ${dayName(dates[0], p.today)}` : `Hours a day, for ${dates.length} days`,
     hint: [
       isToday && worked > 0 && `${fmtLogged(worked)} is done already; this is what's left.`,
-      one ? "About how many hours. The day gets an ordered list of tasks, with no clock times." : "One number for all of them, or empty: each keeps the hours it would have had. They get an ordered list of tasks, with no clock times.",
+      one
+        ? `${asWeek ? "Your work hours that day less its events; left as it is, it follows them when they change." : "About how many hours."}${takes > 0.01 ? ` ${fmtLogged(takes)} of it goes to events that say what they take.` : ""} The day gets an ordered list of tasks, with no clock times.`
+        : "One number for all of them, or empty: each has your work hours that day less its events. They get an ordered list of tasks, with no clock times.",
     ]
       .filter(Boolean)
       .join(" "),
-    fields: [{ label: "Hours", value: offer === null ? "" : fmtH(offer), placeholder: one ? "3h" : "each its own" }],
-    check: ([v]) => (!one && !v.trim() ? null : hoursTyped(v) === null ? "A length: 3h, 2h30, 90m." : null),
+    fields: [{ label: "Hours", value: offer === null ? "" : fmtH(offer), placeholder: one ? "as your week has it" : "each its own" }],
+    check: ([v]) => (!v.trim() ? null : hoursTyped(v) === null ? "A length: 3h, 2h30, 90m." : null),
     ok: "Make it a list",
   });
   if (!a) return false;
   const h = hoursTyped(a[0]);
-  if (h !== null) giveDayHours(p, dates, h);
-  else changeDays(p, dates, (d) => setDayKind(d, dates, "list", undefined, uid));
+  // several with no number: those that are List days already keep theirs
+  if (h === null || (asWeek && Math.abs(h - offer!) < 0.01)) changeDays(p, dates, (d) => setDayKind(d, dates, "list", (x) => (!one && isListDay(p.inputs, x) ? kindOn(p.inputs, x).hours : undefined), uid));
+  else giveDayHours(p, dates, h);
   return true;
 }
 /** "3", "3h", "2h30", "90m" as hours, 0 to 24; null when it's none of them. */

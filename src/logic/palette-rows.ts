@@ -32,7 +32,7 @@ import { readStopFor } from "./repeat-stop";
 import { availableCommands, type Command, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn } from "./commands";
 import { addGenerator } from "./event-generates";
 import { fieldRows } from "./field-rows";
-import { eventLength, setEventTakes, setTakesOn, takesTyped, type Takes } from "./event-takes";
+import { eventLength, eventTakesOf, setEventTakes, setTakesOn, takesTyped, type Takes } from "./event-takes";
 import { uid } from "./ids";
 import { toggleDone } from "./log-edits";
 import { pickedBlock, setMarks } from "./marks";
@@ -798,7 +798,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
       else setEventTakes(d.events.find((x) => x.id === e.id)!, v);
       if (date === today) d.replanFrom = today;
     });
-    ctx.say(`${e.title} takes ${v === "none" ? "nothing" : v === "all" ? "its time" : fmtMin(v)} from ${onDay ? when : "every List day it's on"}. Undo brings it back.`);
+    ctx.say(`${e.title} takes ${v === "none" ? "nothing" : v === "all" ? "all its time" : v === "usual" ? "what of it is in your work hours" : fmtMin(v)} from ${onDay ? when : "every List day it's on"}. Undo brings it back.`);
   };
   if (takes !== null) {
     if (isListDay(inputs, date)) out.push(act("takes-n", `It takes ${t} of the day, ${when} only`, setTakes(takes, true), { stay: true }));
@@ -822,7 +822,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   list.push(act("day-hint", `Move it to another day, ${when} only`, () => ctx.say("Type its new day, like sun, tomorrow or Dec 14 (and a time after it, like sun 10-12)."), { meta: "type its new day, like sun" }));
   list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
   if (hasListDays(inputs))
-    list.push(act("takes", e.takes === undefined ? "Takes time from List days" : "Takes nothing from List days", setTakes(e.takes === undefined ? "all" : "none", false), { stay: true, meta: "or type how much, like 30m" }));
+    list.push(act("takes", eventTakesOf(e) === "none" ? "On List days: takes what of it is in your work hours" : "On List days: takes nothing", setTakes(eventTakesOf(e) === "none" ? "usual" : "none", false), { stay: true, meta: "or type how much, like 30m" }));
   if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));
   list.push(act("make-hint", "Make a task with it", () => ctx.say("Type the task, like Pack 1h day before start, or Review notes 30m day after end."), { meta: "type it, like Pack 1h day before start" }));
   for (const [k, g] of (e.generates ?? []).entries())

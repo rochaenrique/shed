@@ -123,15 +123,13 @@ const freeOf = (d: Schedule["days"][number]) => Math.max(0, d.capacity - d.alloc
 type Cap = Omit<CompiledDay, "index" | "frozen">;
 
 /** Hours each event takes from the day's hours, by title, an overlap counted once (for the first one). */
-function covered(day: Cap, open: Interval[]): Map<string, number> {
+function covered(day: Cap, open: Interval[], asTimeline?: { day: Cap; open: Interval[] }): Map<string, number> {
   const out = new Map<string, number>();
-  // on a List day an event takes only what it says it does
-  if (day.list) {
-    for (const o of day.events) if (o.takes && !isTail(o)) out.set(o.title, (out.get(o.title) ?? 0) + o.takes / 60);
-    return out;
-  }
-  let left = open;
-  for (const o of day.events) {
+  // on a List day an event takes what it says, else what of it is in the work hours, if those are known
+  if (day.list) for (const o of day.events) if (o.takes && !isTail(o)) out.set(o.title, (out.get(o.title) ?? 0) + o.takes / 60);
+  if (day.list && !(day.list.clock && asTimeline)) return out;
+  let left = day.list ? asTimeline!.open : open;
+  for (const o of day.list ? asTimeline!.day.events.filter((x) => x.takes === undefined) : day.events) {
     const own: Interval[] = [[Math.max(0, o.start - o.before), Math.min(24 * 60, o.end + o.after)]];
     const next = subtract(left, own);
     const h = (total(left) - total(next)) / 60;
@@ -158,6 +156,9 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
   const usual = run({ ...plain, events: input.events.filter((e) => !e.date) });
   const events = run({ ...plain, events: input.events, eventChanges: input.eventChanges, holidays: input.holidays });
   const hours = run({ ...plain, events: input.events, eventChanges: input.eventChanges, holidays: input.holidays, slots: input.slots, capacity: { ...input.capacity, stats: [] } });
+  // List days have no clock of their own: where their events are in the work hours is read as on Timeline days
+  const timeline = (x: PlanInput): PlanInput => ({ ...x, dayKind: undefined, dayKinds: undefined, routines: x.routines?.map((r) => ({ ...r, dayKind: undefined })) });
+  const [clock0, clock1, clock2] = [...set.values()].some((d) => d.list?.clock) ? [run(timeline({ ...plain, events: [], commuteWork: undefined })), run(timeline({ ...plain, events: input.events.filter((e) => !e.date) })), run(timeline({ ...plain, events: input.events, eventChanges: input.eventChanges, holidays: input.holidays }))] : [];
   // approximate rules spread over their whole range: only then every day is needed
   const real = input.capacity.stats.length ? new Map(compileCapacity({ ...input, ...now }).map((d) => [d.date, d])) : run({ ...input, ...now });
 
@@ -216,7 +217,9 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
     s.over = Math.max(0, d.allocated - d.capacity);
 
     const open = c0.soft ? [[0, 24 * 60] as Interval] : c0.windows;
-    const [before, after] = [covered(c1, open), covered(c2, open)];
+    const openOf = (c: Cap) => (c.soft ? [[0, 24 * 60] as Interval] : c.windows);
+    const clocked = (m: Map<ISODate, Cap> | undefined) => (m && clock0 ? { day: m.get(d.date)!, open: openOf(clock0.get(d.date)!) } : undefined);
+    const [before, after] = [covered(c1, open, clocked(clock1)), covered(c2, open, clocked(clock2))];
     for (const [title, h] of before) part("repeating", title, title, -h, d.date);
     part("repeating", "", "Of it, time you can work anyway", s.repeating + sum([...before.values()], (h) => h), d.date);
     for (const title of new Set([...before.keys(), ...after.keys()])) part("oneOff", title, title, (before.get(title) ?? 0) - (after.get(title) ?? 0), d.date);

@@ -255,6 +255,7 @@ export const COMMANDS: Command[] = [
   { id: "day-list", title: "Make it a List day…", group: "Do", keywords: "day today hours order no clock times free holiday switch kind list" },
   { id: "day-timeline", title: "Make it a Timeline day", group: "Do", keywords: "day today clock times switch kind list back" },
   { id: "day-hours", title: "Hours for the day…", group: "Do", keywords: "list day today work how long time left change" },
+  { id: "day-week-hours", title: "List day: its hours from your week again", group: "Do", keywords: "routine work hours less events follow typed reset recommended" },
   { id: "day-usual", title: "The day's kind as usual (as its routine or the plan has it)", group: "Do", keywords: "list timeline day today switch back undo" },
   { id: "plan-days-list", title: "Every day: a List day unless said otherwise", group: "Do", keywords: "usual kind plan list days hours no routine" },
   { id: "plan-days-timeline", title: "Every day: a Timeline day unless said otherwise", group: "Do", keywords: "usual kind plan clock times days" },

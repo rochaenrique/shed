@@ -128,8 +128,10 @@ export const EventSchema = z.object({
    * how far it may move. A routine's hint ("shower after school").
    */
   prefersAfter: z.string().min(1).optional(),
-  /** On a List day it takes time from the day's hours (a work meeting): its own length, or this many minutes. Unset: nothing. */
+  /** What it takes from a List day's hours wherever it is in the day: its own length, or this many minutes. Unset: what of it is in the day's work hours. */
   takes: z.union([z.literal("all"), z.number().int().min(1).max(24 * 60)]).optional(),
+  /** it takes nothing from a List day (a field of its own: an older build couldn't read another word in `takes`) */
+  takesNothing: z.literal(true).optional(),
   /**
    * Work each occurrence generates (TODO 8, 12): prep the day before, a review
    * within 2 days after. Days are relative to the occurrence (negative = before).

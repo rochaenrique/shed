@@ -80,6 +80,7 @@ export const MENUS: MenuDef[] = [
       "day-list",
       "day-timeline",
       "day-hours",
+      "day-week-hours",
       "day-usual",
       "-",
       "day-have",

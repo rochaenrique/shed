@@ -26,7 +26,7 @@ import { nowFor, PLACES, runGarage, showPictureOf } from "./garage-view";
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
-import { daysAsUsual, daysOn, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
+import { daysAsUsual, daysOn, followWeek, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, hoursByWeek, type ListSort } from "./list-day";
 import { newCycleStart } from "./plan-edits";
 import { pomodoroAsked, pomodoroRun } from "./pomodoro";
 import { pickProject, setMoves } from "./progress-animation";
@@ -445,6 +445,10 @@ function onDay(r: Running, id: string) {
   const p = { inputs, sched, log, update, resolve, ask, today, now: n.getHours() * 60 + n.getMinutes(), onTimer: pending(timerRun(), log, today, n.getTime())?.hours };
   const dates = daysOn(inputs, p.today);
   if (id === "day-list" || id === "day-hours") return void makeListDays(p, dates);
+  if (id === "day-week-hours") {
+    if (!dates.some((x) => hoursByWeek(inputs, x) !== null)) return r.blockTime.say?.("Its hours are your week's already, or it isn't a List day.");
+    return followWeek(p, dates);
+  }
   if (id === "day-timeline") return makeTimelineDays(p, dates);
   if (id === "day-usual") return daysAsUsual(p, dates);
   if (id === "day-keep-on" || id === "day-keep-off") return update((d) => setKeepHours(d, id === "day-keep-on"));

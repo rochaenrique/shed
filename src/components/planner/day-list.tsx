@@ -45,6 +45,7 @@ import {
   whyThis,
   type Added,
   type DayTask,
+  hoursByWeek,
   type ListView,
 } from "@/logic/list-day";
 import type { AskFor } from "@/logic/questions";
@@ -76,6 +77,7 @@ export function DayKind({ inputs, dates, today }: { inputs: PlanInput; dates: st
   const lists = dates.filter((d) => isListDay(inputs, d)).length;
   const list = lists === dates.length;
   const over = dates.every((d) => d < today);
+  const week = open ? (dates.map((d) => hoursByWeek(inputs, d)).find((h) => h !== null) ?? null) : null;
   const go = (id: string) => {
     setOpen(false);
     runCommand(id);
@@ -94,6 +96,11 @@ export function DayKind({ inputs, dates, today }: { inputs: PlanInput; dates: st
               <Button size="xs" variant="outline" onClick={() => go("day-hours")}>
                 Hours for {daysName(dates, today)}…
               </Button>
+              {week !== null && (
+                <Button size="xs" variant="outline" onClick={() => go("day-week-hours")} title="Your work hours that day less its events, and it follows them when they change">
+                  As your week has it{dates.length === 1 ? `: ${fmtH(week)}` : ""}
+                </Button>
+              )}
               <Button size="xs" variant="outline" onClick={() => go("day-timeline")} title="Clock times again. What was logged stays">
                 Make it a Timeline day
               </Button>

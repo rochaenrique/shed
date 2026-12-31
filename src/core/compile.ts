@@ -49,7 +49,7 @@ export interface CompiledDay {
   /** free clock windows matching `concrete` hours, minutes since midnight */
   windows: Interval[];
   /** a List day (day-kind.ts): `capacity` is its hours, and nothing on it has a clock time but events and set times */
-  list?: { hours: number; typed: boolean };
+  list?: { hours: number; typed: boolean; /** the events in its work hours came out of them */ clock?: true };
   /** true without a week grid: the windows are the day's hours laid out from 09:00, a guess */
   soft: boolean;
   /** the time zone this day's clock times are in, when not home (TODO 30) */
@@ -278,63 +278,7 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
       const k = kindOn(input, date, routines?.[di]);
       if (k.kind === "list") return listClock(input, date, k, routines?.[di]);
     }
-    // the day's events and, with places, its commutes: both take time out of the window
-    const events = withCommutes(input, date);
-    // a cleared slot is no-work time, like an event
-    const cleared = (input.slots ?? []).filter((s) => s.date === date && s.kind === "clear").map((s) => [toMinutes(s.start), toMinutes(s.end)] as Interval);
-    const busy = cleared.length ? merge([...busyIntervals(events), ...cleared]) : busyIntervals(events);
-    const wd = weekdayIndex(date);
-    const rt = routines?.[di];
-    const week = rt?.week ?? capacity;
-    // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
-    const win = [...capacity.exceptions].reverse().find((ex) => ex.op === "windows" && inRange(date, ex.from, ex.to));
-    const free = win
-      ? (() => {
-          const ws = subtract(
-            (win.windows ?? []).map((x) => [toMinutes(x.slice(0, 5)), toMinutes(x.slice(6, 11))] as Interval),
-            busy,
-          );
-          return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
-        })()
-      : freeWindows(week.weekGrid?.[wd], week.weekday[wd], busy);
-    // a trip's travel days: free time only from when you arrive on its first day, until you leave on its last
-    const r = rt?.range;
-    const travel: Interval[] = [
-      ...(r?.arrive && r.from === date ? [[0, toMinutes(r.arrive)] as Interval] : []),
-      ...(r?.leave && r.to === date ? [[toMinutes(r.leave), 24 * 60] as Interval] : []),
-    ];
-    if (travel.length) {
-      free.windows = subtract(free.windows, travel);
-      free.hours = free.windows.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
-    }
-    // "work during it": that part of an event is time to work, inside the window or not; at part capacity
-    // only that much of it is open, from when the work starts (work 30m during a 1h lunch: its first 30m).
-    // Opening all of it and counting only the share let the day's trim cut elsewhere, so a session could
-    // fill 45m of a lunch meant to give 30m (TODO 8b, 16 Dec 2026)
-    for (const part of freedParts(events)) {
-      const extra = firstMinutes(subtract(part.spans, free.windows), Math.round(total(part.spans) * part.factor));
-      if (!extra.length) continue;
-      free.windows = merge([...free.windows, ...extra]);
-      free.hours += total(extra) / 60;
-    }
-    // work on a commute ("uni → home: work 30m"): the first part of the trip is time to work, kept for the
-    // tasks allowed on that commute (model.ts); the rest of the trip stays busy
-    const pools: { from: string; to: string; span: Interval }[] = [];
-    for (const o of events) {
-      if (!o.commute?.work) continue;
-      const others = busyIntervals(events.filter((x) => x !== o));
-      const span = subtract([[o.start, Math.min(o.end, o.start + o.commute.work)]], merge([...others, ...free.windows]))[0];
-      if (!span || span[1] - span[0] < 5) continue;
-      free.windows = merge([...free.windows, span]);
-      free.hours += (span[1] - span[0]) / 60;
-      pools.push({ from: o.commute.from, to: o.commute.to, span });
-    }
-    // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
-    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date))) / 60);
-    // work hours: at most this much work, wherever the window leaves room
-    const cap = week.workCap?.[wd];
-    const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
-    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz ?? rt?.tz, pools, grid: !!week.weekGrid, list: undefined };
+    return { ...workTime(input, date, routines?.[di], withCommutes(input, date)), list: undefined };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
@@ -386,7 +330,7 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
       busy: clock[i].busy,
       windows,
       soft: !clock[i].grid && !clock[i].real,
-      ...(clock[i].list && { list: { hours: cap, typed: clock[i].list!.typed } }),
+      ...(clock[i].list && { list: { hours: cap, typed: clock[i].list!.typed, ...(clock[i].list!.clock && { clock: true as const }) } }),
       ...(clock[i].tz && { tz: clock[i].tz }),
       ...(routines && { routine: { id: routines[i].id, name: routines[i].name } }),
       ...(routines?.[i].place && { place: routines[i].place }),
@@ -396,41 +340,124 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
 }
 
 /**
- * A List day's hours: typed, or what its week gives (at most its limit, with the dated changes), less the events that
- * take time from it and its reminders' minutes. Its other events, the painted week and commutes take nothing. The
- * window only holds the hours (from midnight, so a deadline's time that day leaves room for them): nothing is laid out in it.
+ * The time a day has for work: its week less its events (with places, its commutes too), what is cleared, a trip's
+ * travel and reminders' minutes, up to the day's limit. A Timeline day is laid out in it; a List day has as many hours.
+ */
+function workTime(input: DayInput, date: ISODate, rt: DayRoutine | undefined, events: Occurrence[]) {
+  // a cleared slot is no-work time, like an event
+  const cleared = (input.slots ?? []).filter((s) => s.date === date && s.kind === "clear").map((s) => [toMinutes(s.start), toMinutes(s.end)] as Interval);
+  const busy = cleared.length ? merge([...busyIntervals(events), ...cleared]) : busyIntervals(events);
+  const wd = weekdayIndex(date);
+  const week = rt?.week ?? input.capacity;
+  // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
+  const win = [...input.capacity.exceptions].reverse().find((ex) => ex.op === "windows" && inRange(date, ex.from, ex.to));
+  const free = win
+    ? (() => {
+        const ws = subtract(
+          (win.windows ?? []).map((x) => [toMinutes(x.slice(0, 5)), toMinutes(x.slice(6, 11))] as Interval),
+          busy,
+        );
+        return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
+      })()
+    : freeWindows(week.weekGrid?.[wd], week.weekday[wd], busy);
+  // a trip's travel days: free time only from when you arrive on its first day, until you leave on its last
+  const r = rt?.range;
+  const travel: Interval[] = [
+    ...(r?.arrive && r.from === date ? [[0, toMinutes(r.arrive)] as Interval] : []),
+    ...(r?.leave && r.to === date ? [[toMinutes(r.leave), 24 * 60] as Interval] : []),
+  ];
+  if (travel.length) {
+    free.windows = subtract(free.windows, travel);
+    free.hours = free.windows.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
+  }
+  // "work during it": that part of an event is time to work, inside the window or not; at part capacity
+  // only that much of it is open, from when the work starts (work 30m during a 1h lunch: its first 30m).
+  // Opening all of it and counting only the share let the day's trim cut elsewhere, so a session could
+  // fill 45m of a lunch meant to give 30m (TODO 8b, 16 Dec 2026)
+  for (const part of freedParts(events)) {
+    const extra = firstMinutes(subtract(part.spans, free.windows), Math.round(total(part.spans) * part.factor));
+    if (!extra.length) continue;
+    free.windows = merge([...free.windows, ...extra]);
+    free.hours += total(extra) / 60;
+  }
+  // work on a commute ("uni → home: work 30m"): the first part of the trip is time to work, kept for the
+  // tasks allowed on that commute (model.ts); the rest of the trip stays busy
+  const pools: { from: string; to: string; span: Interval }[] = [];
+  for (const o of events) {
+    if (!o.commute?.work) continue;
+    const others = busyIntervals(events.filter((x) => x !== o));
+    const span = subtract([[o.start, Math.min(o.end, o.start + o.commute.work)]], merge([...others, ...free.windows]))[0];
+    if (!span || span[1] - span[0] < 5) continue;
+    free.windows = merge([...free.windows, span]);
+    free.hours += (span[1] - span[0]) / 60;
+    pools.push({ from: o.commute.from, to: o.commute.to, span });
+  }
+  // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
+  const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date))) / 60);
+  // work hours: at most this much work, wherever the window leaves room
+  const cap = week.workCap?.[wd];
+  const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
+  return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz ?? rt?.tz, pools, grid: !!week.weekGrid };
+}
+
+/**
+ * Whether the events in a List day's work hours come out of them, as on a Timeline day (user, 31 Dec 2026). Not from
+ * hours you typed, nor in a plan that is only so many hours a day (`plan-hours-only`): nothing says when you work there.
+ */
+const byClock = (input: DayInput, k: KindOfDay, rt: DayRoutine | undefined) => k.kind === "list" && k.hours === undefined && (input.dayKind !== "list" || !!(rt?.week ?? input.capacity).weekGrid);
+
+/**
+ * A List day's hours: typed, or what the day has for work (`workTime`, with the dated changes). An event that says what
+ * it takes takes that, wherever it is in the day; typed hours lose only that and the reminders' minutes. The window only
+ * holds the hours (from midnight, so a deadline's time that day leaves room for them): nothing is laid out in it.
  */
 function listClock(input: DayInput, date: ISODate, k: KindOfDay, rt: DayRoutine | undefined) {
   const events = occurrencesOn(input, date).sort((a, b) => a.start - b.start);
+  const clock = byClock(input, k, rt);
   let base = k.hours;
   if (base === undefined) {
     const week = rt?.week ?? input.capacity;
     const wd = weekdayIndex(date);
-    base = Math.min(week.weekday[wd], week.workCap?.[wd] ?? Infinity);
+    // (commutes take their time too, and work on one is for certain tasks only, so it isn't the list's)
+    base = clock ? workTime({ ...input, commuteWork: undefined }, date, rt, withCommutes(input, date).filter((o) => o.takes === undefined).map(({ commute, ...o }) => (commute ? { ...o, commute: { ...commute, work: undefined } } : o))).hours : Math.min(week.weekday[wd], week.workCap?.[wd] ?? Infinity);
     for (const ex of input.capacity.exceptions) {
       if (!inRange(date, ex.from, ex.to)) continue;
       if (ex.op === "set") base = ex.value;
       else if (ex.op === "add") base += ex.value;
       else if (ex.op === "mul") base *= ex.value;
-      else base = (ex.windows ?? []).reduce((s, x) => s + toMinutes(x.slice(6, 11)) - toMinutes(x.slice(0, 5)), 0) / 60;
+      else if (!clock) base = (ex.windows ?? []).reduce((s, x) => s + toMinutes(x.slice(6, 11)) - toMinutes(x.slice(0, 5)), 0) / 60;
     }
   }
-  const hours = clamp(base - listTakes(input, date, events));
+  const hours = clamp(base - (clock ? eventTakes(input, date, events) : listTakes(input, date, events)));
   const tz = rt?.tz;
-  return { events, busy: [] as Interval[], windows: [[0, Math.round(hours * 60)]] as Interval[], hours, real: false, tz, pools: [] as { from: string; to: string; span: Interval }[], grid: false, list: { typed: k.hours !== undefined, over: k.over ?? 0 } };
+  return { events, busy: [] as Interval[], windows: [[0, Math.round(hours * 60)]] as Interval[], hours, real: false, tz, pools: [] as { from: string; to: string; span: Interval }[], grid: false, list: { typed: k.hours !== undefined, clock, over: k.over ?? 0 } };
+}
+
+/** Minutes an event takes from a List day: what it says, else what of it is in the day's work hours. */
+export function takesFromList(input: DayInput, date: ISODate, o: Occurrence): number {
+  if (isTail(o) && o.takes !== undefined) return 0;
+  if (o.takes !== undefined) return o.takes;
+  const rt = hasRoutines(input) ? routineOn(input, date) : undefined;
+  if (!byClock(input, kindOn(input, date, rt), rt)) return 0;
+  // (without the day's limit, which would hide it)
+  const free = { ...input, capacity: { ...input.capacity, workCap: undefined }, slots: [], checklist: [], reminded: undefined, work: [] };
+  const week = rt?.week && { ...rt, week: { ...rt.week, workCap: undefined } };
+  const hours = (events: Occurrence[]) => workTime(free, date, week ?? rt, events).hours;
+  return Math.max(0, Math.round((hours([]) - hours([o])) * 60));
 }
 
 /** Hours a List day loses to the events that take time from it, and to its reminders. */
 export function listTakes(input: DayInput, date: ISODate, events = occurrencesOn(input, date)): number {
-  const reminders = checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date));
-  return eventTakes(input, date, events) + reminders / 60;
+  return eventTakes(input, date, events) + remindersTake(input, date);
 }
+const remindersTake = (input: DayInput, date: ISODate) => (checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date))) / 60;
 /** Of them, the events' part: hours. */
 export const eventTakes = (input: DayInput, date: ISODate, events = occurrencesOn(input, date)): number => events.reduce((s, o) => s + (isTail(o) ? 0 : (o.takes ?? 0)), 0) / 60;
 
-/** The hours a day is offered as a List day: what it has for work now, after events and limits (docs/list-days-plan.md §1). */
+/** The hours a day is offered as a List day: what it has for work, after events and limits (docs/list-days-plan.md §1). What an event says it takes comes off after. */
 export function offeredHours(input: DayInput, date: ISODate): number {
-  const [d] = compileCapacity({ ...input, dayKind: "timeline", dayKinds: undefined, routines: input.routines?.map((r) => ({ ...r, dayKind: undefined })), capacity: { ...input.capacity, stats: [] } }, [date]);
+  const day = { from: date, to: date, id: "", kind: "list" as const };
+  const [d] = compileCapacity({ ...input, dayKinds: [day], capacity: { ...input.capacity, stats: [] } }, [date]);
   return Math.floor(clamp((d?.concrete ?? 0) + listTakes(input, date)) * 4 + 1e-6) / 4;
 }
 

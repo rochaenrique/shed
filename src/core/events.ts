@@ -44,7 +44,7 @@ export interface Occurrence {
   /** how much of that time counts as work: a share, or minutes (EventChange.freeShare / freeMinutes) */
   freeShare?: number;
   freeMinutes?: number;
-  /** minutes it takes from a List day's hours; unset: none (CalendarEvent.takes) */
+  /** minutes it takes from a List day's hours; unset: what of it is in the day's work hours (CalendarEvent.takes) */
   takes?: number;
   /** a routine that follows others: the occurrence it comes after (its title) */
   followsTitle?: string;
@@ -255,8 +255,8 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
   if (ch?.free) o.freeFrom = toMinutes(ch.free);
   if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
   if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
-  const takes = ch?.takes ?? e.takes;
-  if (takes !== undefined && takes !== "none") o.takes = takes === "all" ? Math.max(0, o.end - o.start) : takes;
+  const takes = ch?.takes ?? (e.takesNothing ? "none" : e.takes);
+  if (takes !== undefined) o.takes = takes === "none" ? 0 : takes === "all" ? Math.max(0, o.end - o.start) : takes;
   if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
   else if (ch && (ch.start !== undefined || ch.end !== undefined || moved)) o.change = "moved";
   if (moved) o.movedFrom = moved.date;

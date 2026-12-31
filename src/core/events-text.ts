@@ -137,7 +137,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: W
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
       if (e.marker) opts.push("marker");
-      if (e.takes !== undefined) opts.push(takesText(e.takes));
+      if (e.takesNothing || e.takes !== undefined) opts.push(takesText(e.takesNothing ? "none" : e.takes!));
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
@@ -220,9 +220,10 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         continue;
       }
       const tk = parseTakes(o);
-      if (tk === null) return void errors.push(`${at}: can't read "${o}"; use "takes time" or "takes 30m".`);
+      if (tk === null) return void errors.push(`${at}: can't read "${o}"; use "takes time", "takes 30m" or "takes no time".`);
       if (tk !== undefined) {
-        if (tk !== "none") e.takes = tk;
+        if (tk === "none") e.takesNothing = true;
+        else e.takes = tk;
         continue;
       }
       const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);

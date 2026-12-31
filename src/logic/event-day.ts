@@ -77,13 +77,13 @@ export async function changeEventOn(
     if (touchesToday) resolve();
     return;
   }
-  // on a List day it takes nothing of the hours, unless said here (or on the event, for every time)
+  // on a List day it takes what of it is in the work hours, unless said here (or on the event, for every time)
   if (action === "takes") {
     const v = await ask({
       title: `How much of ${formatShort(date)}'s hours does ${title} take?`,
-      hint: "On a List day an event takes nothing by itself. This is for that day; the event itself, in Events, says it for every time.",
-      fields: [{ label: "Takes", value: fmtMin(takes ?? end - start), placeholder: "30m, or 0" }],
-      check: ([t]) => (takesTyped(t, end - start) === null ? "A length: 30m, 1h, or 0 for nothing." : null),
+      hint: "By itself it takes what of it falls in your work hours. A length here is for that day only: 0 for nothing, or empty for as usual. The event itself, in Events, says it for every time.",
+      fields: [{ label: "Takes", value: takes === undefined ? "" : fmtMin(takes), placeholder: "as usual" }],
+      check: ([t]) => (takesTyped(t, end - start) === null ? "A length: 30m, 1h, 0 for nothing, or empty for as usual." : null),
       ok: "Set",
     });
     const t = v && takesTyped(v[0], end - start);

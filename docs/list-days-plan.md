@@ -67,8 +67,8 @@ A longer task is offered for the time you have if it can be split that short (it
 - **Adding a task to a full day** replaces what can best wait, and says what moved where. *Keep them today too* undoes the moving: the day stays 3h and says "1h over". Hours only change when you change them.
 
 ### 7. Events
-- An event is shown with its time and **takes nothing** from a List day.
-- **Takes time from the day** (a switch on the event): its own length, or an exact amount ("30m of it"), as "work during it" has. For the whole series, or one day.
+- An event is shown with its time and **takes what of it is in the day's work hours**, as on a Timeline day (user, 31 Dec 2026; it took nothing before). Not from hours you typed, nor in a plan of only so many hours a day.
+- **What it takes, said on the event:** its part in your work hours (usual), a set time (its own length or "30m", wherever it is in the day), or nothing. For the whole series, or one day.
 - **A task at a set time** stays in the list with its time and counts towards the hours.
 
 ## Where it goes in the code
@@ -85,7 +85,7 @@ Checked by running it: a build from before this **refuses the whole plan** over 
 | No length | `Work.noLength?: true` beside `demand: 1h`: an older build reads 1h |
 | Full work days | `Work.workDays?: number` beside the `demand` it last gave |
 | Keep it for N days | a reminder with a start and a deadline, and `reminder.ends?: true`; an older build shows a reminder that stays |
-| What an event takes | `Event.takes?: "all" \| minutes`, and the same on `EventChange` |
+| What an event takes | `Event.takes?: "all" \| minutes`, `Event.takesNothing?: true`; on `EventChange`, `takes` with `"none"` too |
 | Keep me to my hours | `keepHours?: true` |
 | A stretch's check-ins | ordinary `checkin` entries, `block: "s:<stretch>"`, `from?: "HH:MM"` for when it began, and `also?: hours`: the part that another task on at the same time already counts |
 | Time with no task | a `checkin` on the reserved id `?unsure`; names, reviews and the plan know it |
@@ -96,7 +96,7 @@ Added tasks are pins without a time (`locks`), which exist and already push othe
 
 ### Planning
 - **The solver doesn't change:** a List day is a number of hours, as every day is to it. No new kind of decision, no binary per occurrence.
-- **Compile:** a List day's capacity is its hours, less what events take, then reminders' minutes and the buffer. The painted week, the work window and commutes don't count there.
+- **Compile:** a List day's capacity is its hours, less what events take, then reminders' minutes and the buffer. Since 31 Dec 2026 the painted week, the work window and commutes count there, unless the hours were typed.
 - **Today:** left = the day's hours − worked, whatever the time. Now it is cut by the clock: "3h", planned again at 18:00, gives 0h. The capacity handed on is what's left plus every task's logged hours, so time counted for two tasks, time over and time "not sure" all come out right.
 - **No length:** the amount is what was logged plus another hour until it is ticked. Now a task past its estimate gets no more time.
 - **Order in a day** (`core/list-day.ts`, pure): the day's sessions in an order, no clock. "I have…" uses the same function.

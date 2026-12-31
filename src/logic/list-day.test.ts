@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { compileCapacity } from "@/core/compile";
 import { emptyPlan } from "@/core/examples";
 import { entry, viewLog, type LogEntry } from "@/core/log";
 import { schedule, type Schedule } from "@/core/schedule";
@@ -6,7 +7,7 @@ import { applyEdit } from "@/core/schedule-edits";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { setDevice } from "./device";
-import { addToDay, daysAsUsual, daysOn, didChoices, didMinutes, headText, hoursToOffer, hoursTyped, keepMoved, listSort, listView, makeListDays, makeTimelineDays, movedBy, movedText, putRow, rowProgress, setListSort, setPickedDays, setShownDay, skipRow, tickRow, toAdd, undoDid, usualMinutes } from "./list-day";
+import { addToDay, daysAsUsual, daysOn, didChoices, didMinutes, followWeek, headText, hoursByWeek, hoursToOffer, hoursTyped, keepMoved, listSort, listView, makeListDays, makeTimelineDays, movedBy, movedText, putRow, rowProgress, setListSort, setPickedDays, setShownDay, skipRow, tickRow, toAdd, undoDid, usualMinutes } from "./list-day";
 import { paintDay } from "./timeline";
 
 const D = "2026-12-07"; // Monday
@@ -55,6 +56,30 @@ describe("the kind of a day", () => {
     const s = await app((p) => delete p.dayKinds, 21 * 60);
     expect(hoursToOffer(s, D)).toBeLessThan(6);
     expect(hoursToOffer(s, "2026-12-08")).toBe(6);
+  });
+  it("the number offered, left as it is, follows the week and its events; one of your own stays, and can go back", async () => {
+    const s = await app((p) => delete p.dayKinds);
+    const day = "2026-12-08";
+    const trip = { id: "trip", title: "Trip", category: "", start: "10:00", end: "12:00", date: day };
+    let offered = "";
+    s.ask = (async (o: { fields: { value: string }[] }) => [(offered = o.fields[0].value)]) as never;
+    await makeListDays(s, [day]);
+    expect(offered).toBe("6h");
+    expect(s.inputs.dayKinds).toEqual([{ id: expect.any(String), from: day, to: day, kind: "list" }]);
+    // a trip that comes later takes its time
+    s.inputs.events.push(trip);
+    expect(compileCapacity(s.inputs, [day])[0].capacity).toBe(4);
+    s.ask = async () => ["5h"];
+    await makeListDays(s, [day]);
+    expect(compileCapacity(s.inputs, [day])[0].capacity).toBe(5);
+    expect(hoursByWeek(s.inputs, day)).toBe(4);
+    followWeek(s, [day]);
+    expect(compileCapacity(s.inputs, [day])[0].capacity).toBe(4);
+    expect(hoursByWeek(s.inputs, day)).toBeNull();
+    // made a Timeline day and a list again: what the day has is offered, not the old number
+    await makeListDays(s, [day]);
+    makeTimelineDays(s, [day]);
+    expect(hoursToOffer(s, day)).toBe(4);
   });
   it("several days keep their own hours unless one number is typed", async () => {
     const s = await app();

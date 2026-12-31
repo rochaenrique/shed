@@ -144,7 +144,7 @@ describe("the text, and plans without a List day", () => {
         dayKinds: [list(D, 3, { over: 1 }), { id: "z", from: NEXT, to: "2026-12-10", kind: "timeline", hours: 2.5 }],
         routines: [{ id: "h", name: "Holiday", dayKind: "timeline" }],
         ranges: [{ id: "g", routine: "h", from: NEXT, to: "2026-12-10" }],
-        events: [{ id: "m", title: "Standup", category: "", start: "10:00", end: "12:00", weekdays: [0, 1], takes: 30 }, { id: "n", title: "Workshop", category: "", start: "10:00", end: "12:00", weekdays: [0, 1], takes: "all" }],
+        events: [{ id: "m", title: "Standup", category: "", start: "10:00", end: "12:00", weekdays: [0, 1], takes: 30 }, { id: "n", title: "Workshop", category: "", start: "10:00", end: "12:00", weekdays: [0, 1], takes: "all" }, { id: "o", title: "Lunch", category: "", start: "13:00", end: "14:00", weekdays: [0], takesNothing: true }],
         eventChanges: [{ id: "c", eventId: "n", date: NEXT, takes: "none" }, { id: "c2", eventId: "m", date: NEXT, start: "11:00", takes: 45 }],
         dayOrders: [{ date: D, first: ["a"] }],
       }),

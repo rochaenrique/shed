@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
-import { DateField, DurationField, FlexField } from "./fields";
+import { DateField, DurationField, FlexField, NativeSelect } from "./fields";
 import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
@@ -15,7 +15,7 @@ import { DayChips } from "./week-pattern";
 import { PlaceSelect } from "./places-section";
 import { GeneratesList } from "./event-generates";
 import { changeApplies, changeKind, type ChangeKind, changesText, editChange, editEvent, editHoliday, eventsText, holidaysText, linkEvent, projectOfEvent, readChanges, readEvents, readHolidays, removeChange, removeEvent, removeHoliday, replaceChanges, replaceEvents, replaceHolidays, setChangeKind, setChangeTime, setEventEndDate, setEventFlag, setEventFlex, setEventFollows, setEventOnce, setEventPlace, setEventTimes, setFollowsOnly, setHolidayCategory, setHolidayFrom, setHolidayTo, setPrefersAfter } from "@/logic/setup-events";
-import { eventLength, setEventTakes } from "@/logic/event-takes";
+import { eventLength, eventTakesOf, setEventTakes } from "@/logic/event-takes";
 import { hasListDays } from "@/logic/list-day";
 import { eventDot } from "@/logic/setup-lists";
 import { ProjectSelect, ProjectTag } from "./project-select";
@@ -257,12 +257,21 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
           Show as a marker (a small flag)
         </label>
       )}
-      {/* a List day keeps its hours, whatever happens on it, unless the event says so */}
-      {(e.takes !== undefined || hasListDays(inputs)) && (
+      {(eventTakesOf(e) !== "usual" || hasListDays(inputs)) && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <label className="flex items-center gap-1.5" title="On a List day an event takes nothing of the hours by itself. On, it takes its own length, or as much as you say">
-            <input type="checkbox" checked={e.takes !== undefined} onChange={(ev) => set((x) => setEventTakes(x, ev.target.checked ? "all" : "none"), `evr-takes-${e.id}`)} aria-label="Takes time from List days" />
-            Takes time from List days
+          <label className="flex items-center gap-1.5" title="A Timeline day is planned around it. A List day has no clock times, so it loses hours instead: this says how many">
+            On List days it takes
+            <NativeSelect
+              className="h-7 text-xs"
+              value={e.takes !== undefined ? "set" : e.takesNothing ? "none" : "usual"}
+              onChange={(v) => set((x) => setEventTakes(x, v === "set" ? "all" : (v as "usual" | "none")), `evr-takes-${e.id}`)}
+              aria-label="On List days it takes"
+              options={[
+                { value: "usual", label: "its part in your work hours" },
+                { value: "set", label: "a set time" },
+                { value: "none", label: "nothing" },
+              ]}
+            />
           </label>
           {e.takes !== undefined && <DurationField value={e.takes === "all" ? length : e.takes} onChange={(m) => set((x) => setEventTakes(x, Math.round(m) === length ? "all" : Math.max(1, Math.round(m))), `evr-takes-${e.id}`)} unit="m" min={1} className="w-20" aria-label="How much it takes" />}
         </div>
