@@ -813,6 +813,14 @@ exports[`what each command does > task-waits-first 1`] = `
 
 exports[`what each command does > task-waits-first, nothing selected 1`] = `[]`;
 
+exports[`what each command does > task-waits-remove 1`] = `
+[
+  "shows.said: [] → ["“Grant proposal” waits for nothing."]",
+]
+`;
+
+exports[`what each command does > task-waits-remove, nothing selected 1`] = `[]`;
+
 exports[`what each command does > tasks-fold-all 1`] = `
 [
   "device.shed.tree: – → {"test-days":{"collapsed":["admin"],"showDone":true}}",

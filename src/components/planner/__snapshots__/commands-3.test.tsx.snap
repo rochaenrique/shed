@@ -835,6 +835,14 @@ exports[`what each command does > task-step-share 1`] = `
 
 exports[`what each command does > task-step-share, nothing selected 1`] = `[]`;
 
+exports[`what each command does > task-waits-amount 1`] = `
+[
+  "shows.said: [] → ["“Grant proposal” waits for nothing."]",
+]
+`;
+
+exports[`what each command does > task-waits-amount, nothing selected 1`] = `[]`;
+
 exports[`what each command does > timer-4 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["proposal"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal"}}}",

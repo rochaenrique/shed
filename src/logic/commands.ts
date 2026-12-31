@@ -414,6 +414,10 @@ export const COMMANDS: Command[] = [
   { id: "animation-corner-off", title: "Progress animation in the corner when I log: off", group: "Do", keywords: "car garage small popup hide" },
   { id: "animation-show-project", title: "Progress animation in Focus: the project's, instead of the day's", group: "Do", keywords: "car garage which whose select task's", arg: "in Focus the car of" },
   { id: "animation-show-day", title: "Progress animation in Focus: the day's", group: "Do", keywords: "car garage which whose today back" },
+  // the rows of what a task waits for, in its panel (waits-table.tsx)
+  { id: "task-waits-pick", title: "Waits for: pick every row in the task's panel", group: "Go to", keywords: "dependency dependencies after select all table several" },
+  { id: "task-waits-amount", title: "Waits for: how much of the picked ones…", group: "Do", keywords: "dependency dependencies after percent half hours part rows several table" },
+  { id: "task-waits-remove", title: "Waits for: stop waiting for the picked ones", group: "Do", keywords: "dependency dependencies after remove delete rows several table" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

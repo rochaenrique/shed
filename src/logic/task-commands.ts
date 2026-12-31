@@ -14,7 +14,9 @@ import { fmtMin } from "@/core/schedule";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
-import { freeFrom, openWaitsOf, startNow, toggleFirst, waitersOn } from "./waits-for";
+import { amountsTyped, freeFrom, openWaitsOf, startNow, stopWaitingFor, toggleFirst, waitersOn, waitForAmounts } from "./waits-for";
+import { pickWaits, waitsPicked } from "./row-pick";
+import { workRef } from "@/core/text-format";
 import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark, type StepNow } from "./steps";
 import { toggleFold } from "./fold";
 import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-split";
@@ -58,6 +60,8 @@ interface On extends Running {
   many: string[];
   today: string;
 }
+/** What it waits for that is picked in its panel. */
+const rowsPicked = (w: Work) => waitsPicked(w.id).ids.filter((id) => w.after?.includes(id));
 const setEach = ({ update, many }: On, fn: (x: Work) => void) =>
   update((d) => {
     for (const x of d.work) if (many.includes(x.id)) fn(x);
@@ -209,7 +213,34 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
   },
   "task-waits-first"(on) {
     if (!on.w.afterPart) return on.blockTime.say?.(`“${on.w.name}” doesn't wait for part of a task.`);
-    setEach(on, (x) => void toggleFirst(x));
+    // the rows picked in its panel, else every part it waits for
+    setEach(on, (x) => void toggleFirst(x, rowsPicked(x)));
+  },
+  "task-waits-pick"({ screen, t, w, blockTime }) {
+    if (!w.after?.length) return blockTime.say?.(`“${w.name}” waits for nothing.`);
+    pickWaits(t, { current: w.after[0], ids: [...w.after], anchor: w.after[0] });
+    setMoreSettings(true);
+    screen.edit(t);
+    screen.focusWaits();
+  },
+  async "task-waits-amount"(on) {
+    const { inputs, w } = on;
+    if (!w.after?.length) return on.blockTime.say?.(`“${w.name}” waits for nothing.`);
+    const picked = rowsPicked(w);
+    const ids = picked.length ? picked : w.after;
+    const v = await on.ask({
+      title: `How much of ${ids.map((id) => workRef(inputs.work, id)).join(", ")}?`,
+      hint: `How much has to be planned before “${w.name}” can start. ${ids.length > 1 ? "The same for each of them; one that is shorter is waited for whole." : "50%, 2h, or all."}`,
+      fields: [{ label: "How much", value: "", placeholder: "50%, 2h, all" }],
+      check: ([x]) => (x.trim() ? (amountsTyped(inputs.work, ids, x).find((r) => r.wrong)?.says ?? null) : "50%, 2h, or all."),
+      ok: "Set",
+    });
+    if (v) setOne(on, (x) => waitForAmounts(x, amountsTyped(inputs.work, ids, v[0])));
+  },
+  "task-waits-remove"(on) {
+    const ids = rowsPicked(on.w);
+    if (!ids.length) return on.blockTime.say?.(on.w.after?.length ? "Pick what it shouldn't wait for in its panel first (Waits for)." : `“${on.w.name}” waits for nothing.`);
+    setOne(on, (x) => ids.forEach((id) => stopWaitingFor(x, id)));
   },
   "task-start-now"({ inputs, log, update, t, w, blockTime }) {
     if (!openWaitsOf(inputs, log, t).length) return blockTime.say?.(`“${w.name}” waits for nothing.`);

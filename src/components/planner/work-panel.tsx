@@ -50,7 +50,8 @@ import { followsText, fromGroups, inRepeatingGroup, projectOfTask, timeToPick } 
 import { projectsToPick, putInNewProject, putInProject, splitByProject } from "@/logic/task-projects";
 import { setDoneWhenOver } from "@/logic/task-settings";
 import type { DropZone } from "@/logic/task-tree";
-import { findWaitChoices, goFirst, partTyped, stopWaitingFor, waitChoices, waitedFor, waitFor, waitForPart } from "@/logic/waits-for";
+import { findWaitChoices, stopWaitingFor, waitChoices, waitFor } from "@/logic/waits-for";
+import { ClearButton, WaitsTable } from "./waits-table";
 import { clearSessionRules, hasSessionRules, heldAndLogged, setInOrder, setRepeating, setRepeatWindow, setSitting, unfixAll } from "@/logic/work-details";
 import { useToday } from "./use-now";
 import { Lit, LitSearch } from "./lit";
@@ -1312,97 +1313,21 @@ export function WorkDetails({
   );
 }
 
-/** Chips for what this waits for, and the shared task picker to add or remove more (no loops, not its own parent or parts). */
+/** What this waits for, as rows (waits-table.tsx), and the shared task picker to add or remove more (no loops, not its own parent or parts). */
 function WaitsFor({ work: w, inputs, log, set }: { work: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void, key?: string) => void }) {
   const after = w.after ?? [];
   const [open, setOpen] = useState(false);
-  // the one whose amount is being changed
-  const [amount, setAmount] = useState<string | null>(null);
-  const remove = (id: string) => set((b) => stopWaitingFor(b, id));
-  const waits = waitedFor(inputs.work, w);
-  const editing = waits.find((x) => x.id === amount);
   return (
-    <Field label="Waits for — starts once these are done" info={"This task is only planned after the ones listed here are finished, or once enough of them is in: press “all” on one to say how much, like 50% or 2h."}>
+    <Field label="Waits for — starts once these are done" info={"This task is only planned after the ones listed here are finished, or once enough of them is in: press “all” on one to say how much, like 50% or 2h. Pick several (Shift+click, Ctrl+click, Shift+arrows) and it goes to each of them."}>
+      <WaitsTable work={w} inputs={inputs} set={set} />
       <div className="flex flex-wrap items-center gap-1">
-        {waits.map(({ id, name, color, says, part }) => (
-          <span key={id} className="flex items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-1.5 text-xs">
-            <span className="size-2 rounded-full" style={{ background: color }} />
-            <button
-              type="button"
-              className={cn("rounded px-1 tabular-nums underline decoration-dotted underline-offset-2 hover:bg-foreground/10", part ? "text-sky-300" : "text-muted-foreground")}
-              aria-expanded={amount === id}
-              aria-label={`How much of ${name}: ${says}`}
-              title="How much of it has to be planned before this can start"
-              onClick={() => setAmount(amount === id ? null : id)}
-            >
-              {says}
-            </button>
-            {part ? "of " : ""}
-            {name}
-            {part?.first && <span className="text-muted-foreground">, then first</span>}
-            <ClearButton label={`Stop waiting for ${name}`} onClick={() => remove(id)} />
-          </span>
-        ))}
         <Button size="xs" variant="outline" className="border-dashed" onClick={() => setOpen(true)}>
           <Plus /> {after.length ? "Change" : "Pick"}
         </Button>
         {after.length === 0 && <span className="text-xs text-muted-foreground/70">nothing: it can start any time</span>}
       </div>
-      {editing && <WaitPart key={editing.id} work={inputs.work} wait={editing} set={set} onClose={() => setAmount(null)} />}
-      {open && <WaitsForDialog work={w} inputs={inputs} log={log} onOpenChange={setOpen} onToggle={(id) => (after.includes(id) ? remove(id) : set((b) => waitFor(b, id)))} />}
+      {open && <WaitsForDialog work={w} inputs={inputs} log={log} onOpenChange={setOpen} onToggle={(id) => set((b) => (after.includes(id) ? stopWaitingFor(b, id) : waitFor(b, id)))} />}
     </Field>
-  );
-}
-
-/** How much of one it waits for: typed (50%, 2h), half in one press, or all; and whether it goes first from then on. */
-function WaitPart({ work, wait, set, onClose }: { work: Work[]; wait: ReturnType<typeof waitedFor>[number]; set: (fn: (b: Work) => void, key?: string) => void; onClose: () => void }) {
-  const { id, name, part } = wait;
-  const [text, setText] = useState(part ? (part.percent ? `${part.percent}%` : wait.says) : "");
-  // only what was typed is saved on leaving: a percentage that was there keeps the hours it was, whatever it is now
-  const [typed, setTyped] = useState(false);
-  const read = partTyped(work, id, text);
-  const save = () => typed && typeof read !== "string" && text.trim() && set((b) => waitForPart(b, id, read.part));
-  const take = (t: string) => {
-    const r = partTyped(work, id, t);
-    if (typeof r === "string") return;
-    setText(t === "all" ? "" : t);
-    setTyped(false);
-    set((b) => waitForPart(b, id, r.part));
-  };
-  return (
-    <div role="group" aria-label={`How much of ${name}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-      <span className="text-muted-foreground">Starts after</span>
-      <Input
-        autoFocus
-        value={text}
-        placeholder="50% or 2h"
-        aria-label="How much"
-        className="h-6 w-24 px-1.5 text-xs"
-        onChange={(e) => (setText(e.target.value), setTyped(true))}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (typeof read === "string") return;
-            save();
-            onClose();
-          }
-        }}
-      />
-      <Button size="xs" variant="outline" onClick={() => take("50%")}>
-        Half
-      </Button>
-      <Button size="xs" variant="outline" onClick={() => (take("all"), onClose())}>
-        All
-      </Button>
-      {text.trim() && <span className={typeof read === "string" ? "text-amber-300" : "text-muted-foreground"}>{typeof read === "string" ? read : `= ${read.says}`}</span>}
-      {part && (
-        <label className="flex basis-full items-center gap-2 text-muted-foreground">
-          <Switch checked={!!part.first} onCheckedChange={(c) => set((b) => goFirst(b, id, c))} aria-label="Then this goes first" />
-          Then this goes first: before the rest of {name}, as long as that still makes its deadline
-        </label>
-      )}
-    </div>
   );
 }
 
@@ -1467,14 +1392,6 @@ function PinsField({ work: w, inputs, log, update }: { work: Work; inputs: PlanI
         </p>
       )}
     </div>
-  );
-}
-
-function ClearButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <Button size="icon-xs" variant="ghost" aria-label={label} title={label} onClick={onClick}>
-      <X />
-    </Button>
   );
 }
 

@@ -110,6 +110,8 @@ export interface Screen {
   editCycleName(eventId: string): void;
   /** Settings asks about what a rolling end would move */
   askRolling(): void;
+  /** the rows of what the open task waits for, with the keys on them */
+  focusWaits(): void;
   /** the menu of views for a new tab */
   openNewTab(): void;
   /** the keys in the focused panel */

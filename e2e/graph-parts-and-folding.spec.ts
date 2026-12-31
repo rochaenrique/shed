@@ -75,3 +75,36 @@ test("C folds the task's group and opens it again, Shift+C every group", async (
   await page.keyboard.press("Shift+C");
   await expect(page.locator("[data-work-name]")).toHaveCount(all);
 });
+
+test("what a task waits for is a table: several rows picked, one amount for all of them, one Undo", async ({ page }, info) => {
+  await open(page);
+  await row(page, "Release build").click();
+  await command(page, "Waits for: pick every row");
+  const table = page.getByRole("table", { name: "Waits for" });
+  await expect(table).toBeVisible();
+  // more to wait for, from the shared picker
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: /waits for…/ });
+  for (const name of ["Login", "Offline mode"]) {
+    await picker.getByLabel("Search tasks").fill(name);
+    await page.waitForTimeout(200);
+    await page.keyboard.press("Enter");
+  }
+  await picker.getByRole("button", { name: "Done" }).click();
+  const rows = table.getByRole("row");
+  const n = await rows.count();
+  expect(n).toBeGreaterThan(2);
+  await rows.first().locator("[data-row-pick]").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("5");
+  await page.keyboard.type("0%");
+  await page.screenshot({ path: info.outputPath("typing.png") });
+  await page.keyboard.press("Enter");
+  await expect(table.getByRole("button", { name: /How much of .*\(50%\)/ })).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("table.png") });
+  await page.keyboard.press("Control+z");
+  await expect(table.getByRole("button", { name: /How much of .*\(50%\)/ })).toHaveCount(0);
+  await expect(rows).toHaveCount(n);
+  await command(page, "Waits for: stop waiting for the picked ones");
+  await expect(rows).toHaveCount(n - 2);
+});

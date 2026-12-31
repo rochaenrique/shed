@@ -30,14 +30,28 @@ export function partTyped(work: Work[], on: string, text: string): { says: strin
 }
 /** Waits for that much of it (null: all), as the option "goes first" was. */
 export const waitForPart = (b: Work, on: string, part: Part | null) => setPart(b, on, part && { ...part, ...(b.afterPart?.[on]?.first && { first: true }) });
+/**
+ * The same amount typed for several of them ("50%", "2h", "all"): what each would be, or what's wrong with it there. One
+ * that isn't longer than what was typed is waited for whole (user, 31 Dec 2026).
+ */
+export const amountsTyped = (work: Work[], ids: string[], text: string): { id: string; says: string; part: Part | null; wrong?: true }[] =>
+  ids.map((id) => {
+    const r = partTyped(work, id, text);
+    if (typeof r === "string") return { id, says: r, part: null, wrong: true };
+    const total = waitTotal(work, id);
+    return r.part && total !== null && r.part.hours >= total ? { id, part: null, says: r.part.hours > total ? `all of it (${formatHours(total)})` : "all of it" } : { id, ...r };
+  });
+/** Gives it to each it can be given to. */
+export const waitForAmounts = (b: Work, typed: ReturnType<typeof amountsTyped>) => typed.forEach((x) => x.wrong || waitForPart(b, x.id, x.part));
+
 /** Once that much is in, it goes before the rest of the other; or whenever it fits. */
 export const goFirst = (b: Work, on: string, first: boolean) => {
   const p = b.afterPart?.[on];
   if (p) setPart(b, on, { hours: p.hours, ...(p.percent && { percent: p.percent }), ...(first && { first: true }) });
 };
-/** The option on or off for every part a task waits for: the opposite of the first's. False when it waits for no part. */
-export function toggleFirst(w: Work): boolean {
-  const ids = Object.keys(w.afterPart ?? {});
+/** The option on or off for every part a task waits for (of `only`, the rows picked): the opposite of the first's. False when it waits for no part. */
+export function toggleFirst(w: Work, only?: string[]): boolean {
+  const ids = Object.keys(w.afterPart ?? {}).filter((id) => !only?.length || only.includes(id));
   const to = !w.afterPart?.[ids[0]]?.first;
   for (const id of ids) goFirst(w, id, to);
   return ids.length > 0;

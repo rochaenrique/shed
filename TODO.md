@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **What a task waits for, as a table** (31 Dec 2026): in a task's panel, under More settings: one row each. Click, Shift+click, Ctrl+click or Shift+arrows pick rows; type 50% or 2h on one and it goes to all the picked ones, with one Undo. Delete stops waiting for them. In Ctrl+K: "Waits for: …". Taken: just typing a number starts it; a task shorter than what you typed is waited for whole, and its row says so.
 - [ ] **Settings: wider, and each one found by searching** (31 Dec 2026): "Plan settings" is now **Settings**, in two columns, with this device's settings in it too (what is shown, timer, animations) and links to those with a place of their own. Desktop settings is twice as wide. Both have a search at the top. In Ctrl+K, type a setting's name and Enter goes to it, with the keys on it and a ring around it. Taken: it goes there and doesn't switch it; Desktop settings stays a window of its own for the tray; what depends on another setting is always shown, fainter.
 - [ ] **The letters that match, lit up in every search** (31 Dec 2026): Ctrl+K (tasks, commands, events), every task and project picker, the tree, the lists of events, markers and routines, a date's names, Keyboard shortcuts, and Ctrl+F in each view. Taken: a close spelling lights the whole word it was taken for ("calc" lights "Calendar"); a row found by a hidden keyword has nothing lit; a task found by its project has the project's letters lit. In Tasks the whole name is no longer blue, only its letters.
 - [ ] **How much of a task another waits for, in the Graph** (31 Dec 2026): an arrow that waits for only part has a line of its own look, with "50%" or "2h" on it; the hover says it in words. The first click on an arrow now picks it.
@@ -231,24 +232,15 @@ It can be opened at any time, for tomorrow too.
 
 ---
 
-## Selecting and editing many at once, like a table (user idea, 31 Dec 2026; to-do only)
+## Selecting and editing many at once, like a table (user idea, 31 Dec 2026)
 
-**The ask:** in the whole app, select several things and edit them together; selecting and editing should work the same everywhere, row and table based. A small example to start with: what a task waits for, shown as rows, one under the other, several selected with click and Shift, and the percentage set for all of them at once.
+**The ask:** in the whole app, select several things and edit them together; selecting and editing should work the same everywhere, row and table based.
 
-**Today** (checked in the code, 31 Dec 2026):
-- **Only tasks can be picked several at once:** in the Tasks view, its tree and the palette's task list (Shift+arrows, Shift+click, Ctrl+click; `logic/selection.ts`). Its fields by typing (deadline, start, length, priority, time of day, min session, max per day) then go to all of them, as one Undo.
-- **Elsewhere it is one at a time:** the lists of events, markers and routines, and Today's rows (Shift there draws a time range).
-- **What a task waits for** (`WaitsFor` in `work-panel.tsx`) is a wrapping row of chips. To say how much of one, you press its "all" or "50%", and a box opens under the chips, for that one only (50%, 2h, Half, All, and "Then this goes first").
+**Built first:** what a task waits for, as a table (31 Dec 2026, `waits-table.tsx`; picking is shared, `logic/row-pick.ts`). Tasks could already be picked several at once.
 
-**First step (the dependencies):** one row for each thing waited for: its name, how much, "then first", and remove. Click picks a row, Shift+click and Shift+arrows a run, Ctrl+click one more. With several picked, one value (50%, 2h, all) goes to every one of them.
+**Next, after trying that one for a while (decided, user, 31 Dec 2026):** the lists of events, markers and routines, picked and edited in place the same way, with one shared way for all, not one per view. Today's rows are apart: Shift there draws a time range.
 
-**Done when:** a task waiting for four others shows four rows; with three picked, typing 50% once changes those three and not the fourth, and one Undo takes all of it back; it all works from the keyboard with the same moving keys as other lists, with a command in Ctrl+K for each action.
-
-**Decided (user, 31 Dec 2026):**
-1. A real table: rows and columns, what is picked edited in place.
-2. 2h typed with several picked is 2h of each.
-3. One shorter than what was typed: all of it is taken (and it says so).
-4. Events, markers and routines come after the dependencies, but not quickly: the first step is tried for a while first, to see how well it works. One shared way of picking and editing rows for all of them, not one per view.
+**To decide:** which fields of events and markers can be given to several at once (recommended: category, project, place and colour first; days and hours after).
 
 **Later, perhaps (advanced):** a toggle to share the typed amount between the picked rows instead of giving it to each.
 

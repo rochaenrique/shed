@@ -535,6 +535,7 @@ export function Planner() {
       jumpTo,
       editCycleName: (id) => void setTimeout(() => focusCycleName(id), 450),
       askRolling: () => setAskRolling(Date.now()),
+      focusWaits: () => void setTimeout(() => document.querySelector<HTMLElement>("[data-waits] [data-row-pick][data-current]")?.focus(), 250),
       openNewTab: openNewTabMenu,
       focusPanel: () => void requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-panel][data-focused]")?.focus()),
       find(id) {
