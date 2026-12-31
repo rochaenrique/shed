@@ -115,6 +115,11 @@ describe("check-ins", () => {
     expect(withoutRowCheckin(said.log, r, MON).map((e) => e.kind === "remove" && e.target)).toEqual(said.log.map((e) => e.id));
     await checkInPartly(p, r, "Essay", async () => null);
     expect(said.log).toHaveLength(2);
+    // to the minute: a few are time done, not a skip
+    const few = acting();
+    await checkInPartly(few.p, session("a", 480, 540), "Essay", async () => ["5"]);
+    expect(checkins(few.said.log)).toEqual([["a", "08:00", 5 / 60, "partial", false]]);
+    expect(few.said.updates).toBe(0);
   });
 
   it("a generated task goes for its date only", async () => {

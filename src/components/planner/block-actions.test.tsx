@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 it("Partly on a block that is over asks the minutes it took: more than planned is done, fewer is partly", async () => {
-  for (const [minutes, outcome, hours] of [["90", "done", 1.5], ["30", "partial", 0.5]] as const) {
+  for (const [minutes, outcome, hours] of [["90", "done", 1.5], ["30", "partial", 0.5], ["5", "partial", 5 / 60]] as const) {
     const { unmount } = render(<Harness />);
     const partly = screen.getByRole("button", { name: "Partly…" });
     expect(partly.title).toMatch(/or more/);
