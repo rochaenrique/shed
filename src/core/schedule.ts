@@ -313,12 +313,14 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
   }
   for (const day of plan.days) {
     if (coarse && day.index > coarse.nearEnd) continue;
-    const col = raw.map((r) => r[day.index]);
+    // (fixed hours are as logged or set, not as the model rounds them: the rest is quantized inside what they leave)
+    const isFixed = plan.buckets.map((b) => plan.fixed.has(fixedKey(b.index, day.index)));
+    const col = raw.map((r, b) => (isFixed[b] ? 0 : r[day.index]));
     const fixedSum = plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, day.index)) ?? 0), 0);
     // today as a List day: what was logged stays as it is, and what's left is in quarter hours
-    const floor = day.list ? plan.buckets.map((b) => plan.floor.get(fixedKey(b.index, day.index)) ?? 0) : null;
+    const floor = day.list ? plan.buckets.map((b) => (isFixed[b.index] ? 0 : (plan.floor.get(fixedKey(b.index, day.index)) ?? 0))) : null;
     const had = floor?.reduce((s, h) => s + h, 0) ?? 0;
-    const q = had > 0 ? quantizeDay(col.map((h, b) => Math.max(0, h - floor![b])), Math.max(day.capacity - had, fixedSum)).map((h, b) => h + floor![b]) : quantizeDay(col, Math.max(day.capacity, fixedSum));
+    const q = had > 0 ? quantizeDay(col.map((h, b) => Math.max(0, h - floor![b])), day.capacity - had - fixedSum).map((h, b) => h + floor![b]) : quantizeDay(col, day.capacity - fixedSum);
     for (let b = 0; b < nB; b++) {
       const fx = plan.fixed.get(fixedKey(b, day.index));
       alloc[b][day.index] = fx ?? q[b];
@@ -642,7 +644,7 @@ export interface StagedSchedule {
    * The solver's plan when it wins (refineWins), else null: keep `first`. Not called when `instant` is false.
    * `detail` says how it went, for measuring.
    */
-  refine(): Promise<{ sched: Schedule | null; detail: RefineDetail }>;
+  refine(): Promise<{ sched: Schedule | null; detail: RefineDetail; /** the solver ran out of time: what the plan kept leaves short isn't confirmed */ stopped?: true }>;
 }
 
 export interface RefineDetail {
@@ -709,7 +711,7 @@ export async function scheduleStaged(
       const ms = performance.now() - t1;
       // a timeout's approximate plan, or none, never replaces a real one
       if (solved.status === "failed" || solved.approximate) {
-        return { sched: null, detail: { heuristic: heur, solver: { unpaid: NaN, objective: NaN, status: solved.solverStatus, ms }, swapped: false, moved: 0 } };
+        return { sched: null, detail: { heuristic: heur, solver: { unpaid: NaN, objective: NaN, status: solved.solverStatus, ms }, swapped: false, moved: 0 }, stopped: true };
       }
       const mip = { unpaid: p.model.unpaidCost(solved.values), objective: objectiveValue(p.model.ir, solved.values), status: solved.solverStatus, ms };
       // (the solver's Schedule only when it could win: as good, or less unpaid)
@@ -717,7 +719,7 @@ export async function scheduleStaged(
       const moved = sched ? movedHours(first, sched) : 0;
       const swapped = !!sched && refineWins(heur, mip, p.model.absGap, moved);
       opts.memo?.set(key, swapped ? solved : { ...mine, solverStatus: `Instant (kept over ${solved.solverStatus})` });
-      return { sched: swapped ? sched : null, detail: { heuristic: heur, solver: mip, swapped, moved } };
+      return { sched: swapped ? sched : null, detail: { heuristic: heur, solver: mip, swapped, moved }, ...(solved.status !== "ok" && { stopped: true as const }) };
     },
   };
 }

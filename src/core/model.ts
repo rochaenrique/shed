@@ -1,4 +1,5 @@
 import { fixedKey, waitLinks, type CompiledPlan } from "./compile";
+import { wholeQuarters } from "./whole-quarters";
 import type { CoarseLayout } from "./coarse";
 import { QUANTUM } from "./layout";
 import { onRoute } from "./places";
@@ -336,7 +337,9 @@ export function sessionShape(row: number[], cells: number[], minSession: number)
  * `allOrderSwitches` (tests): the "done" switch of every day for every "after" link, including the ones that only repeat another
  * (the same plan either way: what is left out is what repeats)
  */
-export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | null; allOrderSwitches?: boolean } = {}): BuiltModel {
+export function buildModel(compiled: CompiledPlan, opts: { coarse?: CoarseLayout | null; allOrderSwitches?: boolean } = {}): BuiltModel {
+  // logged time in whole quarter hours, for the model alone
+  const plan = wholeQuarters(compiled);
   const { days, buckets, fixed } = plan;
   // two-level horizon (coarse.ts): days after nearEnd are planned per cell (a week or four), not per day
   const coarse = opts.coarse ?? null;

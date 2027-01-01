@@ -34,6 +34,7 @@ import { rangeTitle, type ReviewRange } from "../core/review";
 import { beforeWhat, fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
+import { overText, sureShort } from "../core/overcommit";
 import { isProject } from "../core/projects";
 import type { DayKind, PlanInput } from "../core/schema";
 import { skipBlock, skipChanges, skipEntries } from "../core/skip";
@@ -163,9 +164,10 @@ export function explain(sched: Schedule): string {
   const lines: string[] = [`Status: ${sched.status} (solved in ${Math.round(sched.solveMs)} ms)`];
   const oc = sched.overcommit;
   if (oc) {
-    lines.push(`${fmtH(oc.total)} more than you have${oc.byWhen ? `, first by ${withTime(oc.byWhen, oc.byTime)}` : ""}:`);
-    for (const g of oc.groups) lines.push(`  ${fmtH(g.short)} from ${g.name}`);
-    for (const s of oc.suggestions) lines.push(`  fix: ${s.text}`);
+    const sure = sureShort(oc) > 0;
+    lines.push(sure ? `${oc.unsure ? "at least " : ""}${fmtH(sureShort(oc))} more than you have${oc.byWhen ? `, first by ${withTime(oc.byWhen, oc.byTime)}` : ""}:` : `Not known if everything fits: ${overText(oc)}. The plan so far leaves ${fmtH(oc.total)} out, which a better plan may fit.`);
+    if (sure) for (const g of oc.groups) lines.push(`  ${fmtH(g.short)} from ${g.name}`);
+    if (sure) for (const s of oc.suggestions) lines.push(`  fix: ${s.text}`);
   }
   const issues = sched.issues.filter((i) => !i.folded);
   if (issues.length) lines.push("Issues:", ...issues.map((i) => `  [${i.severity}] ${i.message}`));

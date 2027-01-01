@@ -45,5 +45,5 @@ it("issues: folded only under too much work", () => {
     return [folded.map((x) => x.message), i.map((x) => x.message)];
   };
   expect(says({ issues, overcommit: null }, "no")).toEqual([[], ["Could not schedule: no", "a", "b"]]);
-  expect(says({ issues, overcommit: {} as Schedule["overcommit"] })).toEqual([["a"], ["b"]]);
+  expect(says({ issues, overcommit: { total: 1 } as Schedule["overcommit"] })).toEqual([["a"], ["b"]]);
 });

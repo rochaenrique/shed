@@ -558,7 +558,7 @@ exports[`what each command does > review-copy 1`] = `
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “Show what's behind it”"",
   "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","Pace","If events gave way","When there is time ahead"]",
-  "outside: [] → ["copies 243 characters"]",
+  "outside: [] → ["copies 284 characters"]",
 ]
 `;
 

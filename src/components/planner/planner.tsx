@@ -75,8 +75,6 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { SplitStepsDialog } from "./steps-split";
 import { MoveNote, useEdits } from "./move-note";
-import { formatShort } from "@/core/dates";
-import { withTime } from "@/core/due-time";
 import { askDates } from "./date-nav";
 import { askGive } from "./review-gives";
 import { ReviewView } from "./review-view";
@@ -990,9 +988,9 @@ function StatusBar({
   // the plan you accepted, and Accept (as in Today and Review): always in sight
   const today = useToday();
   const now = useNow();
-  const { issues: n, past, accepted, moved: changed, overdue, behind } = planStatus(inputs, sched, log, solveError, today, now);
+  const { issues: n, over, overText, past, accepted, moved: changed, overdue, behind } = planStatus(inputs, sched, log, solveError, today, now);
   const ago = accepted?.daysAgo;
-  const alarm = !!solveError || !!sched?.overcommit;
+  const alarm = !!solveError || over;
   return (
     // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
     <footer
@@ -1004,9 +1002,8 @@ function StatusBar({
       </button>
       {/* the hours over (as the banner above the old Plan timeline said): always in sight */}
       {sched?.overcommit && (
-        <button type="button" data-testid="hours-over" onClick={onIssues} title="Ways to fit it, in Selection" className="font-medium text-red-300 tabular-nums hover:text-red-200">
-          {fmtH(sched.overcommit.total)} more than you have
-          {sched.overcommit.byWhen ? `, first by ${withTime(formatShort(sched.overcommit.byWhen), sched.overcommit.byTime)}` : ""}
+        <button type="button" data-testid="hours-over" onClick={onIssues} title={over ? "Ways to fit it, in Selection" : "The plan so far leaves some work out, but a better one may fit it all"} className={over ? "font-medium text-red-300 tabular-nums hover:text-red-200" : "text-amber-300 hover:text-amber-200"}>
+          {overText}
         </button>
       )}
       {behind > 0 && (

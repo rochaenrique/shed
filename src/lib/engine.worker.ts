@@ -104,7 +104,7 @@ ctx.onmessage = async (e: MessageEvent<In>) => {
     ctx.postMessage({ id: m.id, sched: staged.first, stage: staged.instant ? "first" : "final", prof: take({ "worker to first plan": performance.now() - t0 }) });
     if (!staged.instant) return;
     const r = await staged.refine();
-    ctx.postMessage({ id: m.id, stage: "final", ...(r.sched ? { sched: r.sched } : { keep: true }), detail: r.detail, prof: take({ "worker total": performance.now() - t0 }) });
+    ctx.postMessage({ id: m.id, stage: "final", ...(r.sched ? { sched: r.sched } : { keep: true, ...(r.stopped && { stopped: true }) }), detail: r.detail, prof: take({ "worker total": performance.now() - t0 }) });
   } catch (err) {
     ctx.postMessage({ id: m.id, error: String((err as Error)?.message ?? err) });
   }

@@ -1,3 +1,4 @@
+import { settled } from "@/core/overcommit";
 import { profOn } from "@/core/prof";
 import { LRU, requestKey, type ReplanRequest } from "@/core/replan";
 import type { RefineDetail, Schedule } from "@/core/schedule";
@@ -26,7 +27,7 @@ import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
  * final plan (the solver's when it wins, else the first). A newer request while it refines stops it at
  * once: the warm spare takes over, so the refinement never holds up the next edit's first plan.
  */
-type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number>; stage?: "first" | "final"; keep?: boolean; detail?: RefineDetail };
+type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number>; stage?: "first" | "final"; keep?: boolean; stopped?: boolean; detail?: RefineDetail };
 
 /** The app's native solvers (src-tauri/src/solver.rs); `job` is ours, unique in the page. */
 export interface NativeBridge {
@@ -140,7 +141,7 @@ export function createEngine({
       return;
     }
     if (m.detail && waiter?.key === key) waiter.o.onRefined?.(m.detail);
-    if (m.keep && job.first) m.sched = job.first;
+    if (m.keep && job.first) m.sched = settled(job.first, !!m.stopped);
     if (m.sched) {
       // a failed solve may be passing (the solver crashed): don't keep it
       if (m.sched.status !== "failed") results.set(key, m.sched);

@@ -111,6 +111,24 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
+## Odd minutes, in the whole system (user, 1 Jan 2027; important, to review together)
+
+**The ask:** timed work never ends on a quarter hour: a task is over a few minutes before its time, or after it. Those minutes left or over add up, so always rounding up isn't the best answer. Review how every part of shed treats odd times, as one system.
+
+- **How it came up:** a task finished after 26 of its 45 minutes, in a full week, and shed said "2h15 more than you have". The quick planner gives up on the whole plan when a finished task has odd minutes, and the solver alone can run out of time.
+- **Today** (checked in the code, 1 Jan 2027): the log has real minutes; the plan is in quarter hours, and each place rounds in its own way:
+  - what is left of a List day is rounded up (`list-layout.ts` `hoursLeft`);
+  - a task still open and checked in today counts as the quarter it is in, and the day gets what that adds (`model.ts` `floorQ`);
+  - a planned day is cut to quarters, the largest parts first (`layout.ts` `quantizeDay`);
+  - a task's length is rounded up (`compile.ts` `upToQuantum`), and under 15 minutes short isn't said (`overcommit.ts`);
+  - finished tasks and days gone by: a stopgap, rounded up for the model only, a task's days together (`whole-quarters.ts`, DESIGN §8.9).
+- **The user's idea:** two moments. A plan asked for *now* may be 5 minutes off. At the *end of the day*, with everything that was done known, round better: move the minutes left and over between tasks, so that they don't add up.
+- **Agreed:** it is a big question, to be reviewed as a whole before anything more is built. The log keeps the real minutes.
+- **Done when:** there is one rule, written in DESIGN, that every place above follows; over a day of ten tasks each a few minutes off, and over a week of such days, what shed says is left is within 15 minutes of the real sum, in total and not for each task; finishing a task early never makes the plan short; the quick planner takes any minutes.
+- **Questions:** (1) What happens with minutes left over in a day: more time for the next task, free time, or kept for the day's end? (recommended: the next task, as the list goes on by itself) (2) The rounding at the day's end: by itself, or shown to accept? (recommended: by itself, for the plan only) (3) When is a day over: its hours done, its list empty, or midnight? (recommended: midnight, or when you say so) (4) Could the plan work in 5 minutes instead of 15? (recommended: measure first: the solver has three times as much to choose from) (5) Timeline days too? (recommended: yes, one rule)
+
+---
+
 ## Simpler: less text and fewer buttons in the whole app (user, 1 Jan 2027; important, to interview)
 
 **The ask:** it is very useful and no edge is missing, and it looks good, but there is text and there are buttons everywhere: it isn't simple. Clean up the entire app.

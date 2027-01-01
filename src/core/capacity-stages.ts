@@ -1,6 +1,7 @@
 import { compileCapacity, type CompiledDay } from "./compile";
 import { addDays, dateRange, daysBetweenInclusive, weekStart, type ISODate } from "./dates";
 import { isTail, subtract, total, type Interval } from "./events";
+import { sureShort } from "./overcommit";
 import type { ReviewRange } from "./review";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -274,7 +275,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
 function bottleneck(sched: Schedule, today: ISODate, critical: FreeRoom | null): Bottleneck | null {
   const oc = sched.overcommit;
   const tight = critical && isTight(critical) ? critical : null;
-  const at = oc && oc.total >= QUARTER ? { kind: "short" as const, date: oc.byWhen, time: oc.byTime, hours: oc.byWhen ? oc.gapByWhen : oc.total } : tight ? { kind: "tight" as const, date: tight.date, time: tight.time, hours: tight.free } : null;
+  const at = oc && sureShort(oc) >= QUARTER ? { kind: "short" as const, date: oc.byWhen, time: oc.byTime, hours: oc.byWhen ? oc.gapByWhen : oc.total } : tight ? { kind: "tight" as const, date: tight.date, time: tight.time, hours: tight.free } : null;
   if (!at) return null;
   const from = at.date && at.date >= today ? addDays(at.date, 1) : today;
   const later = sched.days.filter((d) => d.date >= from && !d.frozen);

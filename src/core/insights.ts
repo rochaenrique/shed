@@ -8,6 +8,7 @@ import { isAggregate } from "./lazy";
 import { acceptedTo, acceptsOf, viewLog, type Accepted, type LogEntry, type LogView } from "./log";
 import { isExamCategory } from "./project-link";
 import { capacityStages, type CapacityStages } from "./capacity-stages";
+import { sureShort } from "./overcommit";
 import { areaLookup, rangeTitle, type ReviewRange } from "./review";
 import { fmtH, fmtLogged, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
@@ -641,7 +642,7 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const week = sched?.days.filter((d) => d.date > now.date && d.date <= addDays(now.date, 7) && !d.frozen).map((d) => ({ date: d.date, hours: Math.max(0, d.capacity - d.allocated) }));
   const free = week?.length ? { hours: sum(week, (d) => d.hours), days: week } : null;
   const oc = sched?.overcommit;
-  const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
+  const short = oc && sureShort(oc) >= QUARTER ? { hours: sureShort(oc), by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
   const stages = capacityStages(input, sched, range, now.date, v.actuals, named, v.ticks, time?.critical);
   const c = time?.critical;
   const by = short?.by ? { date: short.by, ...(short.time && { time: short.time }) } : c ? { date: c.date, ...(c.time && { time: c.time }) } : { date: addDays(now.date, 6) };

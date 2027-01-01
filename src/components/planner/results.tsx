@@ -3,7 +3,6 @@
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
-import { withTime } from "@/core/due-time";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
 import { toClock } from "@/core/events";
@@ -26,17 +25,25 @@ import { Lit } from "./lit";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
-  const { oc, folded, issues } = planIssues(sched, solveError);
+  const { oc, sure, text, folded, issues } = planIssues(sched, solveError);
   if (issues.length === 0 && !oc)
     return sched ? <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">Everything fits.</div> : null;
   return (
     <div className="flex flex-col gap-1">
-      {oc && (
+      {oc && !sure && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-sm text-amber-200" data-testid="over-unsure">
+          <Info className="mt-0.5 size-4 shrink-0" />
+          {oc.unsure === "working"
+            ? "Still working out if everything fits."
+            : "The solver ran out of time working out if everything fits. The plan so far leaves some work out, but that doesn't mean you have too much. Re-plan to try again."}
+        </div>
+      )}
+      {oc && sure && (
         <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200" data-testid="overcommit">
           <div className="flex items-start gap-2 font-medium text-red-300">
             <XCircle className="mt-0.5 size-4 shrink-0" />
             <span>
-              {fmtH(oc.total)} more than you have{oc.byWhen ? `, first by ${withTime(formatShort(oc.byWhen), oc.byTime)} (${fmtH(oc.gapByWhen)} short then)` : ""}.
+              {text![0].toUpperCase() + text!.slice(1)}{oc.byWhen && !oc.unsure ? ` (${fmtH(oc.gapByWhen)} short then)` : ""}.
             </span>
           </div>
           <ul className="mt-1 ml-6 flex flex-col gap-0.5 text-xs text-red-200/90">
