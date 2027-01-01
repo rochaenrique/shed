@@ -41,7 +41,7 @@ Anki's lead developer, asked about a program that only reads the file: ["You'll 
 
 - **Planning inside Anki:** [Deadline Planner](https://ankiweb.net/shared/info/208821342) turns a deck into cards and minutes a day from the user's own answer speeds, apart for learning and reviewing, and adds an allowance. [Deckline](https://github.com/Kwinties/Deckline) gives a daily target per deadline and only reads the collection. Both know cards and neither knows the rest of the week: classes, other work, sleep. That is what shed adds.
 - **Progress sent out of Anki:** the Beeminder add-ons ([AnkiMinder](https://forum.beeminder.com/t/ankiminder-automatic-anki-beeminder-reviews/12721)) send reviews done. Their users' trouble: an add-on to keep working through Anki's updates, and phone reviews that arrive only after Anki on the computer has synced.
-- **Anki itself** has a [simulator](https://docs.ankiweb.net/deck-options.html) for minutes a day. Users report it can be off by half, and its result isn't in the file.
+- **Anki itself** has a [simulator](https://docs.ankiweb.net/deck-options.html) for minutes a day. One user on the forum spends twice what it says, and its result isn't in the file.
 
 ## Proposed
 
