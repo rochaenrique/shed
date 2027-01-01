@@ -8,7 +8,21 @@ import type { PomodoroRun } from "@/core/pomodoro";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
-import { fixesNow, type FixKind, fixForm, keepFix, onFixForm, openFix, readFix } from "@/logic/timer-fix";
+import { AGO, fixesNow, type FixKind, fixForm, keepFix, onFixForm, openFix, readFix } from "@/logic/timer-fix";
+
+/** Just started: it may have begun a little before. Starting stays one press; this goes by itself. */
+export function BeganEarlier() {
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" role="group" aria-label="Began earlier?">
+      Began earlier?
+      {AGO.map((m) => (
+        <button key={m} type="button" className="h-6 rounded-md px-1.5 tabular-nums hover:bg-muted hover:text-foreground" onClick={() => runCommand(`timer-ago-${m}`)} title={`It began ${m} minutes ago (Undo takes it back)`}>
+          {m}m ago
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const useFixForm = () => useSyncExternalStore(onFixForm, fixForm, () => null);
 const QUICK = [-15, -5, 5, 15];
@@ -70,6 +84,14 @@ export function TimerFix({ run, now, inputs, log, kind }: { run: PomodoroRun; no
             <Input ref={i ? undefined : first} value={typed[i] ?? ""} placeholder={placeholder} onChange={(e) => setTyped(fix.fields.map((_, k) => (k === i ? e.target.value : (typed[k] ?? ""))))} aria-label={label} className="h-7 w-24 text-sm text-foreground" />
           </label>
         ))}
+        <span className="flex items-center gap-1" role="group" aria-label="How long ago">
+          {AGO.map((m) => (
+            <Button key={m} type="button" size="xs" variant="outline" className="tabular-nums" aria-pressed={typed[0] === `${m}m`} onClick={() => (setTyped([`${m}m`, typed[1] ?? ""]), first.current?.focus())} title={fix.id === "break" ? `From ${m} minutes ago` : `${m} minutes ago`}>
+              {m}m
+            </Button>
+          ))}
+          <span className="text-xs text-muted-foreground">ago</span>
+        </span>
         <Button type="submit" size="xs" disabled={!ok}>
           Set it
         </Button>
@@ -78,7 +100,7 @@ export function TimerFix({ run, now, inputs, log, kind }: { run: PomodoroRun; no
         </Button>
       </div>
       <p className={cn("text-xs", ok || !read ? "text-muted-foreground" : "text-amber-300")} role="status">
-        {ok ? `${read.says}${read.pomodoro ? ` ${read.pomodoro}` : ""}` : read || "A time (10:40), or how long ago (20m). Undo takes it back."}
+        {ok ? `${read.says}${read.pomodoro ? ` ${read.pomodoro}` : ""}` : read || "How long ago (20m), or the time (10:40). Undo takes it back."}
       </p>
     </form>
   );

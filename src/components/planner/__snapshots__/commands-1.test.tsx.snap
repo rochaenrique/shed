@@ -904,6 +904,19 @@ exports[`what each command does > timer-add-8 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-ago-15 1`] = `
+[
+  "app.selection.tasks: ["proposal"] → ["super"]",
+  "app.selection.block.workId: "proposal" → gone",
+  "app.selection.block.date: "2026-12-09" → gone",
+  "app.selection.block.start: 660 → gone",
+  "app.selection.block.end: 795 → gone",
+  "shows.said: [] → ["Began at 09:50. 0m → 15m: 15m more for Ir al super."]",
+  "app.selection.block: – → null",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"super","name":"Ir al super","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796809801400,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796809801400,"ids":["super"]}],"timer":{"style":"open","names":{"super":"Ir al super"}}}",
+]
+`;
+
 exports[`what each command does > timer-another 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Which other task did the time go to?”"]",

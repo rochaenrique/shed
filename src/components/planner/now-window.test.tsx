@@ -79,6 +79,8 @@ it("opens with the timer, shows its time and what's left, and hands its presses 
   expect(shown()).toBe(true);
   expect(screen.getByRole("timer").textContent).toBe("40:00");
   screen.getByText("20m worked · 1h40 left of the day");
+  // when it ends, on hover
+  expect(screen.getByRole("button", { name: "40:00" }).title).toMatch(/^Ends at 12:40 · Press for/);
   // the number turns into the time worked, and stays so
   await press("40:00");
   expect(screen.getByRole("timer").textContent).toBe("20:00");

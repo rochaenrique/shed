@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toClock } from "@/core/events";
 import { emptyPlan } from "@/core/examples";
 import { viewLog, type LogEntry } from "@/core/log";
-import { openBlocks } from "@/core/pomodoro";
+import { openBlocks, runState } from "@/core/pomodoro";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { setDevice } from "./device";
 import { listView } from "./list-day";
-import { doneNow, justOver, later, nowOn, nowText, shownWanted, toTell, turned, turnNumber } from "./now-on";
+import { doneNow, endsText, justOver, later, nowOn, nowText, shownWanted, toTell, turned, turnNumber } from "./now-on";
 import { pomodoroRun, setPomodoroRun } from "./pomodoro";
 import { runPomodoro, type PomodoroCtx } from "./pomodoro-commands";
 import { timerOnTimeline } from "./switches";
@@ -72,6 +72,36 @@ describe("a List day with the timer on", () => {
     expect(nowText(n)).toEqual({ clock: "1:30:00", says: "left today", left: ["30m worked", "3h30 left of the day"], over: false, turns: true });
     expect(nowText(n, WORKED)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"], over: false, turns: true });
     expect(JSON.stringify(nowText(n, WORKED))).not.toMatch(/\d\d:\d\d(?!")/);
+  });
+  it("says when the task's time today is over: later while paused, with a pomodoro's rests, and not for one over it or without a length", async () => {
+    const s = await app(true, (p) => void p.work.push(w("tidy", 1, { noLength: true, priority: 3 })));
+    s.timer("timer-start", "essay");
+    go(30);
+    expect(endsText(s.now()!)).toBe("Ends at 12:00");
+    // by itself the same as a new reading
+    const was = s.now()!;
+    go(10);
+    expect(endsText(later(was, Date.now()))).toBe("Ends at 12:00");
+    s.timer("timer-pause");
+    go(20);
+    expect(endsText(later(s.now()!, Date.now() + 5 * MIN))).toBe("Ends at 12:25");
+    s.timer("timer-pause");
+    expect(endsText(s.now()!)).toBe("Ends at 12:20");
+    // 1h20 left: focuses of 25m with a rest of 5m between them
+    s.timer("timer-focus");
+    const p = runState(pomodoroRun()!, Date.now());
+    const rests = (Date.now() + s.now()!.over! - (Date.now() + 80 * MIN)) / MIN;
+    expect(rests).toBeGreaterThan(0);
+    expect(rests % 5).toBe(0);
+    expect(p.phase).toBe("focus");
+    s.timer("timer-open");
+    go(85);
+    expect(endsText(s.now()!)).toBeNull();
+    s.timer("timer-start", "tidy");
+    expect(s.now()!.tasks[0].left).toBeGreaterThan(0);
+    expect(endsText(s.now()!)).toBeNull();
+    s.timer("timer-unsure");
+    expect(endsText(s.now()!)).toBeNull();
   });
   it("set right while it runs, the small window, the day's hours and Stop's question all have the same time", async () => {
     const s = await app(true);

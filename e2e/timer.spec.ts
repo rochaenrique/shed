@@ -255,8 +255,18 @@ test("the timer set right while it runs: minutes, when it began, a break; Undo; 
   await page.keyboard.press("h");
   await page.keyboard.press("Enter");
   await expect(timer(page)).toBeVisible();
-  await later(page, 30);
   const time = timer(page).getByTestId("timer-says");
+  // just started: it may have begun earlier, in one press, which Undo takes back; then the offer goes by itself
+  const earlier = timer(page).getByRole("group", { name: "Began earlier?" });
+  await shot(page, "timer-5-began");
+  await earlier.getByRole("button", { name: "10m ago" }).click();
+  await expect(time).toContainText("· 10m worked");
+  await expect(earlier).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(time).toContainText("· 0m worked");
+  await expect(time).toContainText("· Ends at 10:35");
+  await later(page, 30);
+  await expect(earlier).toHaveCount(0);
   await expect(time).toContainText("· 30m worked");
 
   // its button opens it, with the keys in its field
@@ -264,6 +274,9 @@ test("the timer set right while it runs: minutes, when it began, a break; Undo; 
   await right.click();
   const form = timer(page).getByRole("form", { name: "Set the timer right" });
   await expect(form.getByLabel("Began")).toBeFocused();
+  await form.getByRole("button", { name: "10m", exact: true }).click();
+  await expect(form.getByRole("status")).toContainText(/^Began at 10:25\. 30m → 10m: /);
+  await form.getByLabel("Began").fill("");
   await form.getByLabel("Began").pressSequentially("9:50");
   await expect(form.getByRole("status")).toContainText(/^Began at 09:50\. 30m → 45m: 15m more for /);
   await shot(page, "timer-6-fix");

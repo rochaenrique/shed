@@ -12,16 +12,16 @@ import { usePomodoroRun, useTimer } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import type { TaskInfo } from "@/logic/task-info";
-import { clockText, later, nowOn, nowText, shownText, turned, turnNumber } from "@/logic/now-on";
+import { clockText, endsText, later, nowOn, nowText, shownText, turned, turnNumber } from "@/logic/now-on";
 import { CLASSIC, rhythmText } from "@/logic/rhythm";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
-import { openFix } from "@/logic/timer-fix";
+import { justBegan, openFix } from "@/logic/timer-fix";
 import { onSheet } from "@/logic/worked-tasks";
 import { DurationField } from "./fields";
 import { PomodoroFace, Tomato, TOMATO, TomatoSet } from "./pomodoro-face";
 import { RhythmPicker } from "./rhythm-picker";
 import { TaskName } from "./task-name";
-import { TimerFix, useFixForm } from "./timer-fix";
+import { BeganEarlier, TimerFix, useFixForm } from "./timer-fix";
 import { useShown } from "./use-stores";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 
@@ -77,14 +77,14 @@ function Going({ v, now, info, onOpen, inputs, sched, log }: Part & { v: TimerVi
           )}
           {!pomodoro && text && (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="timer-says">
-              {[text.says, ...text.left, v.on.length === 1 && v.worked - v.on[0].ms >= 60_000 && `${fmtMin(Math.floor(v.worked / 60_000))} since you started`].filter(Boolean).join(" · ")}
+              {[text.says, ...text.left, v.on.length === 1 && v.worked - v.on[0].ms >= 60_000 && `${fmtMin(Math.floor(v.worked / 60_000))} since you started`, endsText(on!)].filter(Boolean).join(" · ")}
             </span>
           )}
           {pomodoro && (
             <>
               <TomatoSet run={run} />
               <span className="text-xs text-muted-foreground tabular-nums">
-                <span data-testid="timer-worked">{clockText(v.worked)}</span> worked, without the rests
+                <span data-testid="timer-worked">{clockText(v.worked)}</span> worked, without the rests{on && endsText(on) ? ` · ${endsText(on)}, with the rests` : ""}
               </span>
             </>
           )}
@@ -136,6 +136,7 @@ function Going({ v, now, info, onOpen, inputs, sched, log }: Part & { v: TimerVi
           </Button>
         </span>
       </div>
+      {!fixing && run && justBegan(run, now) && <BeganEarlier />}
       {pomodoro && lengths && <RhythmPicker />}
       {fixing && run && <TimerFix run={run} now={now} inputs={inputs} log={log} kind={fixing} />}
       {v.asks !== null && <Still since={v.asks} />}

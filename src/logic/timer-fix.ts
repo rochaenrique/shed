@@ -21,11 +21,16 @@ const MIN = 60_000;
 /** What can be said: it began then, stopped then, had a break from then to then, or went on then (paused). */
 export type FixKind = "began" | "break" | "stopped" | "on";
 export const FIXES: { id: FixKind; name: string; fields: [label: string, placeholder: string][] }[] = [
-  { id: "began", name: "I began at", fields: [["Began", "9:50"]] },
-  { id: "break", name: "I had a break", fields: [["From", "10:10"], ["To", "now"]] },
-  { id: "stopped", name: "I stopped at", fields: [["Stopped", "10:40"]] },
-  { id: "on", name: "I went on at", fields: [["Went on", "11:05"]] },
+  { id: "began", name: "I began at", fields: [["Began", "20m or 9:50"]] },
+  { id: "break", name: "I had a break", fields: [["From", "20m or 10:10"], ["To", "now"]] },
+  { id: "stopped", name: "I stopped at", fields: [["Stopped", "20m or 10:40"]] },
+  { id: "on", name: "I went on at", fields: [["Went on", "20m or 11:05"]] },
 ];
+/** How long ago, in one press: a start, a stop, or a break from then until now (user, 1 Jan 2027). */
+export const AGO = [5, 10, 15, 30];
+/** Just started: the card offers to say it began earlier, for this long. */
+const FRESH = 2 * MIN;
+export const justBegan = (run: PomodoroRun, now: number) => run.events.every((e) => e.kind === "on") && now - run.startedAt < FRESH;
 /** Going on again is only said while it's paused. */
 export const fixesNow = (run: PomodoroRun, now: number) => FIXES.filter((f) => f.id !== "on" || runState(run, now).paused);
 

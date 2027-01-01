@@ -1,7 +1,7 @@
 import type { ISODate } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { viewLog, type LogEntry } from "@/core/log";
-import { openBlocks, runState, type PomodoroRun, type RunBlock } from "@/core/pomodoro";
+import { openBlocks, runState, untilFocused, type PomodoroRun, type RunBlock } from "@/core/pomodoro";
 import { projectOf } from "@/core/projects";
 import { fmtLogged, fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -65,6 +65,8 @@ export interface NowOn {
   day: { left: number; worked: number; list: boolean } | null;
   /** when the block ends, and that in words; Timeline days only */
   ends: { at: number; clock: string } | null;
+  /** how long until the time today of the one task on is used up, rests included (ms); none for a task with no length of its own, or over it */
+  over: number | null;
   /** when it began, for a block with no timer */
   began: { at: number; clock: string } | null;
   /** it asks whether you still work */
@@ -139,6 +141,8 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
   if (run?.timer && timerState(run, c.log, now) === "going") {
     const v = timerView(run, c.log, now)!;
     const list = listNow(c, run, run.date, now);
+    const only = v.on.length === 1 ? list?.rowOf(v.on[0].id) : undefined;
+    const left = only && !only.noLength ? list!.leftOf(v.on[0].id) : null;
     return {
       at: now,
       key: run.id,
@@ -151,6 +155,7 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
       pomodoro: pomodoroNow(run, runState(run, now)),
       day: dayNow(c, run, run.date, now, list),
       ends: endOf(v.on.map((x) => blockNow(x.id)).find((b) => b)?.block),
+      over: left === null || left <= 0 ? null : v.style === "focus" ? untilFocused(runState(run, now), left) : left,
       began: null,
       asks: asksNow(run, now),
       next: nextUp(c, v.on.map((x) => x.id), list, today, minute),
@@ -159,11 +164,11 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
   if (run && !run.timer) {
     const s = runState(run, now);
     if (s.phase !== "over")
-      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, pomodoro: pomodoroNow(run, s), day: null, ends: null, began: null, asks: false, next: nextUp(c, [run.workId], null, today, minute) };
+      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, pomodoro: pomodoroNow(run, s), day: null, ends: null, over: null, began: null, asks: false, next: nextUp(c, [run.workId], null, today, minute) };
   }
   const b = blockNow();
   if (!b) return null;
-  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: dayNow(c, null, today, now, null), ends: endOf(b.block), began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false, next: nextUp(c, [b.workId], null, today, minute) };
+  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: dayNow(c, null, today, now, null), ends: endOf(b.block), over: null, began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false, next: nextUp(c, [b.workId], null, today, minute) };
 }
 
 /** The same at a later moment, as long as nothing was pressed: up to the end of the focus or rest on now. */
@@ -176,6 +181,7 @@ export function later(n: NowOn, now: number): NowOn {
     at: now,
     tasks: n.tasks.map((t) => ({ ...t, ms: t.ms + each, left: t.left === null ? null : t.left - each })),
     worked: n.worked + worked,
+    over: n.over === null || n.over <= went ? null : n.over - went,
     period: n.period === null ? null : n.period - went,
     day: n.day && { ...n.day, left: n.day.left - (n.day.list ? worked : 0), worked: n.day.worked + worked },
   };
@@ -188,6 +194,9 @@ export function clockText(ms: number): string {
 }
 const leftText = (ms: number, of: string) => (ms > -MIN / 2 ? `${fmtLogged(Math.max(0, ms) / HOUR)} left ${of}` : `${fmtLogged(-ms / HOUR)} over ${of}`);
 const dayText = (d: NonNullable<NowOn["day"]>) => (d.list ? leftText(d.left, "of the day") : `${fmtMin(Math.round(d.left / MIN))} ahead today`);
+
+/** "Ends at 10:30": when the task's time today is used up, if you go on (user, 1 Jan 2027); it moves on while paused. Never the day's: that isn't an hour anyone means. */
+export const endsText = (n: NowOn): string | null => (n.over === null ? null : `Ends at ${toClock(clockAt(n.at + n.over).minute)}`);
 
 /** What the large number is: of the task on now or of the whole day, and what's left of it or worked (user, 31 Dec 2026). */
 export interface Shown {

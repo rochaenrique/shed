@@ -4,7 +4,7 @@ import { Check, ClockArrowUp, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
-import { later, nowText, shownText, turned, turnNumber, type NowOn } from "@/logic/now-on";
+import { endsText, later, nowText, shownText, turned, turnNumber, type NowOn } from "@/logic/now-on";
 import { NOW_SIZE, smallLayout, smallWindowSize } from "@/logic/small-window";
 import { StepRing, tint } from "./steps";
 import { Tomato } from "./pomodoro-face";
@@ -99,6 +99,8 @@ export function NowCard({ on, press, onDrag, onSize }: { on: NowOn; press: (p: N
   const see = useSmallWindowSee();
   const [w, h] = [useSyncExternalStore(eachResize, () => window.innerWidth, () => NOW_SIZE.usual[0]), useSyncExternalStore(eachResize, () => window.innerHeight, () => NOW_SIZE.usual[1])];
   const t = nowText(on, shown);
+  const ends = endsText(on);
+  const withEnd = (s?: string) => [ends, s].filter(Boolean).join(" · ") || undefined;
   const size = smallLayout(w, h, t.clock.length + (on.pomodoro ? 2.5 : 0));
   const quiet = on.state !== "going";
   const icon = "flex size-6 flex-none items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-3.5";
@@ -111,9 +113,9 @@ export function NowCard({ on, press, onDrag, onSize }: { on: NowOn; press: (p: N
           <Tomato part={on.pomodoro.length ? (on.period ?? 0) / on.pomodoro.length : 0} rest={on.pomodoro.kind === "rest"} className="size-full" />
         </span>
       )}
-      <span role="timer" title={size.shape === "number" ? `${only?.name ?? "On now"}: ${t.says}` : undefined} style={{ fontSize: size.number }} className={cn("leading-[1.15] font-semibold tabular-nums", quiet && "text-muted-foreground", t.over && "text-amber-300")}>
+      <span role="timer" title={withEnd(size.shape === "number" ? `${only?.name ?? "On now"}: ${t.says}` : undefined)} style={{ fontSize: size.number }} className={cn("leading-[1.15] font-semibold tabular-nums", quiet && "text-muted-foreground", t.over && "text-amber-300")}>
         {t.turns ? (
-          <button type="button" className="rounded tabular-nums hover:bg-muted" onClick={() => turnNumber(on)} title={`Press for ${shownText(turned(on, shown))}`}>
+          <button type="button" className="rounded tabular-nums hover:bg-muted" onClick={() => turnNumber(on)} title={withEnd(`Press for ${shownText(turned(on, shown))}`)}>
             {t.clock}
           </button>
         ) : (
@@ -191,14 +193,14 @@ export function NowCard({ on, press, onDrag, onSize }: { on: NowOn; press: (p: N
         {size.shape === "row" ? (
           <div className="flex items-center gap-1">
             {number}
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{t.says}</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums" title={withEnd()}>{t.says}</span>
             {buttons}
           </div>
         ) : (
           number
         )}
         {size.lines > 0 && (
-          <p className={cn("flex-none overflow-hidden text-xs tabular-nums", size.lines > 1 ? "line-clamp-2" : "truncate", on.asks ? "text-amber-300" : "text-muted-foreground")} title={says}>
+          <p className={cn("flex-none overflow-hidden text-xs tabular-nums", size.lines > 1 ? "line-clamp-2" : "truncate", on.asks ? "text-amber-300" : "text-muted-foreground")} title={withEnd(says)}>
             {says || "\u00a0"}
           </p>
         )}

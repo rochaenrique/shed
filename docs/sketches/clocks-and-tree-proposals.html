@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Clocks and a tree: proposals</title>
+<style>
+  :root { color-scheme: dark; } * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 1400px; background: #0c1013; color: #d8dee2; font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; }
+  h2 { font-size: 16px; margin: 8px 0 2px; } p { margin: 0; max-width: 64ch; color: #9aa5ac; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #0c1013; }
+  input[type=range] { flex: 1; min-width: 200px; accent-color: #e0a02f; } output { min-width: 15ch; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: #1a2126; border: 1px solid #38434a; border-radius: 8px; padding: 6px 12px; } button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px; margin-top: 12px; } figure { margin: 0; } figcaption { margin-top: 8px; } strong { display: block; } figcaption span { color: #9aa5ac; } h2 { font-size: 20px; }
+</style>
+</head>
+<body>
+<div class="bar"><label for="t">Worked</label><input id="t" type="range" min="0" max="100" value="40" /><output id="o" for="t"></output><button type="button" id="play" aria-pressed="false">Play</button></div>
+<main></main>
+<script>
+// Three proposals for each, to pick from (TODO, "Progress animations"; the first scenes are in clocks-and-tree.html). Drawn in code, no library, nothing loaded.
+const TAU = Math.PI * 2, mix = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+// a dice that falls the same way for the same seed: a line stays where it was drawn while the slider moves
+let dice = 1; const seed = (n) => { dice = (n * 2654435761) >>> 0 || 1; };
+const rnd = () => { dice = (dice + 0x6d2b79f5) >>> 0; let x = Math.imul(dice ^ (dice >>> 15), 1 | dice); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+const off = (n) => (rnd() - 0.5) * 2 * n;
+let g;
+const PENCIL = "#e9e4d6", GOLD = "#e7b35a", SKY = "#8fb8d8", GREEN = "#9cc48a", CLAY = "#d98e5f";
+
+// ---- a curve through points, and the strokes a hand makes of it
+function thru(p, closed = false) {
+  const n = p.length, out = [], m = closed ? n : n - 1, at = (i) => closed ? p[(i + n) % n] : p[clamp(i, 0, n - 1)];
+  for (let i = 0; i < m; i++) { const [z, a, b, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)], c = Math.max(4, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
+    for (let j = 0; j < c; j++) { const u = j / c, u2 = u * u, u3 = u2 * u, h = (k) => 0.5 * (2 * a[k] + (b[k] - z[k]) * u + (2 * z[k] - 5 * a[k] + 4 * b[k] - e[k]) * u2 + (3 * a[k] - z[k] - 3 * b[k] + e[k]) * u3); out.push([h(0), h(1)]); } }
+  out.push(closed ? out[0] : p[n - 1]); return out;
+}
+const ring = (x, y, r, a = 0, b = TAU, ry = r) => { const n = Math.max(8, Math.ceil(Math.abs(b - a) * r / 6)); return Array.from({ length: n + 1 }, (_, i) => { const q = mix(a, b, i / n); return [x + Math.cos(q) * r, y + Math.sin(q) * ry]; }); };
+function line(p, w = 1.4, c = PENCIL, a = 0.85, passes = 2) {
+  g.strokeStyle = c; g.lineCap = g.lineJoin = "round";
+  for (let k = 0; k < passes; k++) { const dx = off(0.9), dy = off(0.9), f = rnd() * 9;
+    for (let i = 1; i < p.length; i += 3) { g.beginPath(); const e = Math.min(p.length - 1, i + 3); for (let j = i - 1; j <= e; j++) { const n = Math.sin(j * 0.31 + f) * 0.7, x = p[j][0] + dx + n, y = p[j][1] + dy + Math.cos(j * 0.23 + f) * 0.7; j === i - 1 ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.lineWidth = w * (0.7 + rnd() * 0.5) * (k ? 0.6 : 1); g.globalAlpha = a * (0.65 + rnd() * 0.35) * (k ? 0.55 : 1); g.stroke(); } }
+  g.globalAlpha = 1;
+}
+const path = (p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+const fill = (p, c, a = 1) => { path(p); g.globalAlpha = a; g.fillStyle = c; g.fill(); g.globalAlpha = 1; };
+/** Shading: parallel pencil strokes inside a shape. */
+function hatch(p, { ang = 0.9, gap = 7, c = PENCIL, a = 0.3, w = 1 } = {}) {
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.hypot(Math.max(...xs) - cx, Math.max(...ys) - cy) + 4;
+  g.save(); path(p); g.clip(); g.strokeStyle = c; const [s, k] = [Math.sin(ang), Math.cos(ang)];
+  for (let d = -R; d < R; d += gap * (0.75 + rnd() * 0.5)) { g.beginPath(); g.moveTo(cx + k * -R - s * d, cy + s * -R + k * d + off(2)); g.lineTo(cx + k * R - s * d, cy + s * R + k * d + off(2)); g.lineWidth = w * (0.6 + rnd() * 0.7); g.globalAlpha = a * (0.5 + rnd() * 0.7); g.stroke(); }
+  g.restore(); g.globalAlpha = 1;
+}
+const text = (s, x, y, size = 15, a = 0.7, c = PENCIL) => { g.fillStyle = c; g.globalAlpha = a; g.font = `italic ${size}px Georgia, serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, x, y); g.globalAlpha = 1; };
+function paper(tint = "#161b1f") { g.fillStyle = tint; g.fillRect(0, 0, 700, 700); seed(7); for (let i = 0; i < 2600; i++) { g.globalAlpha = rnd() * 0.06; g.fillStyle = rnd() < 0.5 ? "#fff" : "#000"; g.fillRect(rnd() * 700, rnd() * 700, 1 + rnd() * 1.6, 1 + rnd() * 1.6); } g.globalAlpha = 1; }
+/** A limb: a skeleton of points with a width at each, as an outline. */
+function limb(pts, w) {
+  const mid = thru(pts), n = mid.length, L = [], R = [];
+  mid.forEach(([x, y], i) => { const a = mid[Math.max(0, i - 1)], b = mid[Math.min(n - 1, i + 1)], m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = i / (n - 1) * (w.length - 1), k = Math.min(w.length - 2, Math.floor(t)), e = t - k, r = mix(w[k], w[k + 1], e * e * (3 - 2 * e)); L.push([x - (b[1] - a[1]) / m * r, y + (b[0] - a[0]) / m * r]); R.push([x + (b[1] - a[1]) / m * r, y - (b[0] - a[0]) / m * r]); });
+  return [...L, ...R.reverse()];
+}
+
+
+// ---- more tools: what doesn't change is drawn once; words on a circle; a flat thing seen from the side
+const kept = {};
+function still(key, draw) {
+  if (!kept[key]) { const c = document.createElement("canvas"), was = g; c.width = c.height = 1000; g = c.getContext("2d"); g.scale(1000 / 700, 1000 / 700); draw(); g = was; kept[key] = c; }
+  g.drawImage(kept[key], 0, 0, 700, 700);
+}
+const grad = (x0, y0, x1, y1, ...stops) => { const s = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([k, c]) => s.addColorStop(k, c)); return s; };
+const glow = (x, y, r, c, a = 1) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${c},${a})`); s.addColorStop(0.35, `rgba(${c},${a * 0.35})`); s.addColorStop(1, `rgba(${c},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+const rgb = (a, b, k) => `rgb(${a.map((v, i) => Math.round(mix(v, b[i], k))).join(",")})`;
+const soft = (v, a, b) => { const k = clamp((v - a) / (b - a)); return k * k * (3 - 2 * k); };
+const seg = (...p) => p.flatMap((q, i) => { if (!i) return [q]; const o = p[i - 1], n = Math.max(2, Math.ceil(Math.hypot(q[0] - o[0], q[1] - o[1]) / 9)); return Array.from({ length: n }, (_, j) => [mix(o[0], q[0], (j + 1) / n), mix(o[1], q[1], (j + 1) / n)]); });
+/** Letters around a circle; `out`: read from inside, along the bottom. */
+function round(s, x, y, r, from, size, c, a = 0.9, step = 0, out = false, font = "Georgia, serif") {
+  g.font = `600 ${size}px ${font}`; g.fillStyle = c; g.textAlign = "center"; g.textBaseline = "middle"; const gap = step || (size * 0.95) / r;
+  [...s].forEach((ch, i) => { const q = out ? from - i * gap : from + i * gap; g.save(); g.translate(x + Math.cos(q) * r, y + Math.sin(q) * r); g.rotate(q + (out ? -TAU / 4 : TAU / 4)); g.globalAlpha = a * (0.75 + rnd() * 0.25); g.fillText(ch, 0, 0); g.restore(); });
+  g.globalAlpha = 1;
+}
+/** A flat circle seen from the side: what is drawn inside is in its own plane. */
+const plane = (x, y, k, draw) => { g.save(); g.translate(x, y); g.scale(1, k); draw(); g.restore(); };
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+
+// ---- the man: arms and legs keep their length. An arm points until it can't reach, then the leg on that side; a thin line goes on to the rim
+function figure(C, t, k) {
+  const R = k.R, q = t * TAU, deg = t * 360, P = (x, y) => [C[0] + x, C[1] + y], to = (a, r = R) => P(Math.sin(a) * r, -Math.cos(a) * r);
+  const part = (p, { h = 0.34, w = 1.5, open = false, a = 0.95 } = {}) => { fill(p, k.skin); hatch(p, { ang: 0.95, gap: 4.2, c: k.ink, a: h * 0.62 }); if (h > 0.4) hatch(p, { ang: 2.1, gap: 7, c: k.ink, a: h * 0.34 }); line(open ? p : [...p, p[0]], w, k.ink, a); };
+  const faint = (p) => line(p, 1, k.ink, 0.34, 1);
+  const armTo = (s, a, mode) => {
+    const S = P(s * 43, -96), T = to(a, R - 4), d = Math.hypot(T[0] - S[0], T[1] - S[1]), L = Math.min(196, d), u = [(T[0] - S[0]) / d, (T[1] - S[1]) / d], n = [-u[1] * s, u[0] * s], bend = Math.min(30, Math.sqrt(Math.max(0, 98 * 98 - (L * L) / 4))), at = (v, o = 0) => [S[0] + u[0] * L * v + n[0] * (o - bend * Math.sin(Math.PI * Math.min(1, v * 1.08)) * -1), S[1] + u[1] * L * v + n[1] * (o - bend * Math.sin(Math.PI * Math.min(1, v * 1.08)) * -1)];
+    const p = limb([at(0), at(0.13, 1), at(0.3, 1), at(0.47), at(0.6), at(0.82)], [19, 20, 15, 11, 13, 6]), hand = limb([at(0.81), at(0.86), at(0.92)], [6, 9, 7]);
+    if (mode === "faint") return faint(p), faint(hand);
+    part(p, { open: true, h: mode === "on" ? 0.5 : 0.3 }); line(thru([at(0.16, -6), at(0.28, -7), at(0.42, -3)]), 0.9, k.ink, 0.55, 1); line(thru([at(0.5, 5), at(0.62, 4), at(0.76, 1)]), 0.9, k.ink, 0.5, 1);
+    part(hand); [[-6, 0.97], [-2.5, 1], [1.5, 1], [5, 0.97]].forEach(([o, l]) => line([at(0.91, o * 0.8), at(mix(0.91, l, 0.5), o), at(l, o)], 2.3, k.ink, 0.9, 1)); line([at(0.84, 7), at(0.9, 14)], 2.5, k.ink, 0.9, 1);
+    if (mode === "on") reach(at(1), T);
+  };
+  const legTo = (s, a, mode) => {
+    const H = P(s * 21, 50), T = to(a, R - 3), d = Math.hypot(T[0] - H[0], T[1] - H[1]), L = Math.min(209, d), u = [(T[0] - H[0]) / d, (T[1] - H[1]) / d], n = [u[1] * s, -u[0] * s], at = (v, o = 0) => [H[0] + u[0] * L * v + n[0] * o, H[1] + u[1] * L * v + n[1] * o];
+    const p = limb([at(0), at(0.2, 2), at(0.47), at(0.56), at(0.72, -2), at(0.95)], [26, 26, 15, 15, 18, 8]), foot = thru([at(0.93, -8), at(0.99, -9), at(1, 6), at(1.0, 27), at(0.97, 31), at(0.945, 14)], true);
+    if (mode === "faint") return faint(p), faint([...foot, foot[0]]);
+    part(p, { h: mode === "on" ? 0.52 : 0.34, open: true }); line(thru([at(0.45, -6), at(0.5, -9), at(0.54, -5)]), 1, k.ink, 0.7, 1); line(thru([at(0.45, 7), at(0.5, 9), at(0.54, 5)]), 1, k.ink, 0.6, 1); line(thru([at(0.12, -8), at(0.28, -6), at(0.42, -7)]), 0.9, k.ink, 0.45, 1); line(thru([at(0.6, -8), at(0.72, -7), at(0.82, -3)]), 0.9, k.ink, 0.5, 1); part(foot);
+    if (mode === "on") reach(at(1), T);
+  };
+  /** the line from the hand or the foot on to the rim */
+  const reach = (a, b) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 4) line(seg(a, b), 2, k.hot, 0.95); fill(ring(...to(q, R), 7), k.hot, 0.9); line(ring(...to(q, R), 7), 1.3, k.ink, 0.95, 1); };
+  const ARM = 84, leg = deg > ARM && deg < 360 - ARM, side = deg <= 180 ? 1 : -1, rest = (ARM / 360) * TAU;
+  seed(41); for (const s of [-1, 1]) { armTo(s, s * 0.92, "faint"); legTo(s, s * 2.58, "faint"); }
+  seed(42); for (const s of [-1, 1]) if (!(leg && s === side)) legTo(s, s * (Math.PI - 0.075), "rest"); if (leg) legTo(side, side > 0 ? q : q - TAU, "on");
+  const torso = thru([P(-50, -105), P(-25, -120), P(0, -124), P(25, -120), P(50, -105), P(52, -68), P(42, -26), P(38, 10), P(43, 46), P(24, 70), P(0, 76), P(-24, 70), P(-43, 46), P(-38, 10), P(-42, -26), P(-52, -68)], true); part(torso, { h: 0.4 });
+  seed(43); for (const s of [-1, 1]) if (leg || s !== side) armTo(s, s * rest, "rest"); if (!leg) armTo(side, side > 0 ? q : q - TAU, "on");
+  // muscles
+  seed(44); for (const s of [-1, 1]) { line(thru([P(s * 2, -71), P(s * 20, -62), P(s * 38, -71), P(s * 44, -88)]), 1.2, k.ink, 0.8, 1); line(thru([P(s * 5, -113), P(s * 24, -111), P(s * 40, -106)]), 1, k.ink, 0.65, 1); fill(ring(...P(s * 24, -74), 1.8), k.ink, 0.8); for (const y of [-52, -39, -26]) line(thru([P(s * 39, y - 6), P(s * 29, y + 2), P(s * 20, y)]), 0.9, k.ink, 0.5, 1); line(thru([P(s * 15, -50), P(s * 17, -20), P(s * 13, 20)]), 0.9, k.ink, 0.42, 1); for (const y of [-38, -18, 2]) line(thru([P(s * 2, y), P(s * 8, y + 3), P(s * 14, y)]), 0.9, k.ink, 0.42, 1); }
+  line(thru([P(0, -92), P(1, -40), P(0, 14)]), 1, k.ink, 0.6, 1); line(ring(...P(0, 16), 2.6), 1.1, k.ink, 0.8, 1);
+  // a cloth at the hips, its end hanging
+  const cloth = thru([P(-44, 30), P(-20, 38), P(8, 36), P(45, 27), P(48, 52), P(36, 74), P(20, 84), P(16, 128), P(2, 140), P(-10, 122), P(-16, 86), P(-36, 74), P(-47, 52)], true); fill(cloth, k.cloth); hatch(cloth, { ang: 1.35, gap: 5, c: k.ink, a: 0.24 }); line([...cloth, cloth[0]], 1.4, k.ink, 0.9); for (const [a, b, c] of [[-38, -14, -6], [-20, -4, 0], [4, 3, 6], [26, 12, 10], [40, 22, 12]]) line(thru([P(a, 38), P(mix(a, b, 0.6), 58), P(b, 84), P(c, 122)]), 0.9, k.ink, 0.5, 1);
+  // neck and head
+  part(limb([P(0, -112), P(0, -138)], [17, 13, 12]), { h: 0.44 }); const hair = (n, back) => { for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1, v = rnd(), x = back ? 27 + v * 12 : 21 + v * 10; line(thru([P(s * (2 + v * 10), -205 + v * 4), P(s * x, -196 + v * 8), P(s * (x + 7 + off(4)), -172 + off(5)), P(s * (x - 1 + off(5)), -152 + off(4)), P(s * (x + 6), -134 + off(7))]), 1.1, k.ink, 0.6, 1); } };
+  const face = thru([P(0, -203), P(20, -194), P(25, -170), P(18, -146), P(0, -131), P(-18, -146), P(-25, -170), P(-20, -194)], true); hair(44, true); part(face, { h: 0.2 }); hatch(thru([P(2, -200), P(20, -192), P(24, -168), P(16, -146), P(6, -140), P(10, -170)], true), { ang: 1.2, gap: 3.4, c: k.ink, a: 0.3 }); hair(18, false);
+  for (const s of [-1, 1]) { line(thru([P(s * 4, -175), P(s * 11, -179), P(s * 19, -174)]), 1.6, k.ink, 0.95, 1); line(thru([P(s * 6, -168), P(s * 12, -171), P(s * 18, -168), P(s * 12, -166), P(s * 6, -168)]), 1, k.ink, 0.95, 1); fill(ring(...P(s * 12, -168.5), 1.8), k.ink, 0.95); }
+  line(thru([P(1, -173), P(-4, -156), P(1, -153), P(5, -155)]), 1.1, k.ink, 0.85, 1); line(thru([P(-9, -145), P(-3, -146.5), P(0, -145.5), P(3, -146.5), P(9, -145)]), 1.3, k.ink, 0.95, 1); line(thru([P(-5, -140), P(0, -139), P(5, -140)]), 0.9, k.ink, 0.5, 1);
+  if (k.laurel) for (const s of [-1, 1]) for (let i = 9; i >= 0; i--) { const at = (a, r) => P(s * Math.sin(a) * r, -170 - Math.cos(a) * r), a = 0.16 + i * 0.19, l = limb([at(a + 0.14, 31), at(a, 36 + (i % 2) * 3), at(a - 0.2, 38 + (i % 2) * 5)], [1, 4.6, 0.5]); fill(l, k.hot, 0.85); line([...l, l[0]], 0.8, k.ink, 0.8, 1); }
+}
+/** What is left, from the limb round to twelve. */
+const leftOver = (C, R, t, c, a = 0.3) => { if (t > 0.998) return; seed(12); const w = [C, ...ring(...C, R, t * TAU - TAU / 4, TAU * 0.75), C]; fill(w, c, 0.09); hatch(w, { ang: 0.8, gap: 9, c, a }); };
+function gear(x, y, r, n, turn, c, fillc, { hole = 0.28, arms = 5, a = 0.85 } = {}) {
+  const p = []; for (let i = 0; i < n; i++) for (const [o, e] of [[0, 0], [0.18, 1], [0.5, 1], [0.68, 0]]) { const q = turn + ((i + o) / n) * TAU, v = r + e * Math.min(9, r * 0.17); p.push([x + Math.cos(q) * v, y + Math.sin(q) * v]); }
+  const o = p.flatMap((v, i) => seg(v, p[(i + 1) % p.length]).slice(0, -1)); fill(o, fillc); hatch(o, { gap: 5, c, a: a * 0.24 }); line([...o, o[0]], 1.3, c, a, 1); line(ring(x, y, r * 0.84), 0.9, c, a * 0.6, 1); line(ring(x, y, r * hole), 1.3, c, a, 1);
+  for (let i = 0; i < arms; i++) { const q = turn + (i / arms) * TAU, n1 = [-Math.sin(q), Math.cos(q)]; for (const s of [-1, 1]) line(seg([x + Math.cos(q) * r * hole + n1[0] * s * r * 0.07, y + Math.sin(q) * r * hole + n1[1] * s * r * 0.07], [x + Math.cos(q) * r * 0.83 + n1[0] * s * r * 0.045, y + Math.sin(q) * r * 0.83 + n1[1] * s * r * 0.045]), 1, c, a * 0.8, 1); }
+}
+/** His own way of writing: mirrored. */
+const mirrored = (s, x, y, size, c, a) => { g.save(); g.translate(x, y); g.scale(-1, 1); g.font = `italic ${size}px "Segoe Script", "Snell Roundhand", "Apple Chancery", cursive`; g.fillStyle = c; g.globalAlpha = a; g.textBaseline = "middle"; g.textAlign = "left"; g.fillText(s, 0, 0); g.restore(); g.globalAlpha = 1; };
+
+function manNotebook(t) {
+  const INK = "#e8cf9f", HOT = "#e0843c", C = [350, 352], R = 262;
+  still("m1", () => {
+    paper("#241c13"); seed(5); for (let i = 0; i < 9; i++) glow(rnd() * 700, rnd() * 700, 60 + rnd() * 150, i % 2 ? "120,84,40" : "10,7,4", 0.16); for (let i = 0; i < 90; i++) { g.globalAlpha = 0.1 + rnd() * 0.2; g.fillStyle = "#8a5f2c"; g.beginPath(); g.arc(rnd() * 700, rnd() * 700, rnd() * 2.4, 0, TAU); g.fill(); } g.globalAlpha = 1;
+    const words = ["Vetruvio architecto mette nella sua opera d’architectura", "che lle misure dell’omo sono dalla natura distribuite", "in questo modo, cioè che 4 diti fa 1 palmo"]; words.forEach((w, i) => mirrored(w, 612 - i * 6, 26 + i * 19, 15, INK, 0.62));
+    ["tanto apre l’omo nelle braccia", "quanto è la sua altezza"].forEach((w, i) => mirrored(w, 470 + i * 10, 656 + i * 19, 15, INK, 0.58));
+    // his machines in the margins: a wheel train, a wing, a screw
+    gear(52, 118, 26, 14, 0.1, INK, "#2b2217", { a: 0.6 }); gear(88, 160, 17, 10, 0.25, INK, "#2b2217", { a: 0.6, arms: 4 }); mirrored("rota", 76, 200, 12, INK, 0.55);
+    for (let i = 0; i < 7; i++) line(thru([[640, 560], [600 + i * 7, 600 + i * 4], [584 + i * 17, 672 - i * 7]]), 1, INK, 0.5, 1); line(thru([[584, 672], [622, 656], [652, 648], [688, 630]]), 1.1, INK, 0.55, 1); mirrored("ala", 672, 690, 12, INK, 0.55);
+    for (let i = 0; i < 6; i++) line(ring(56, 560 + i * 15, 24 - i * 1.5, 0, TAU, 7), 1, INK, 0.5, 1); line(seg([56, 536], [56, 664]), 1.3, INK, 0.6, 1); mirrored("vite", 74, 682, 12, INK, 0.55);
+    seed(8); const sq = seg([C[0] - 232, 108], [C[0] + 232, 107], [C[0] + 233, 614], [C[0] - 233, 615], [C[0] - 232, 108]); line(sq, 1.2, INK, 0.6);
+    // proportions: thin lines across, with their marks
+    for (const [y, x] of [[-204, 60], [-112, 220], [-68, 220], [50, 220], [152, 180]]) { for (let i = -x; i < x; i += 11) line([[C[0] + i, C[1] + y], [C[0] + i + 5, C[1] + y]], 0.7, INK, 0.3, 1); line(seg([C[0] + x, C[1] + y - 4], [C[0] + x, C[1] + y + 4]), 0.9, INK, 0.5, 1); }
+    line(seg([C[0], 72], [C[0], 632]), 0.7, INK, 0.25, 1); for (const s of [-1, 1]) line(seg([C[0] + s * 232, 108], [C[0] - s * 232, 614]), 0.6, INK, 0.16, 1);
+    line(seg([118, 634], [582, 634]), 1, INK, 0.55, 1); for (let i = 0; i <= 24; i++) line(seg([118 + i * 19.33, 629], [118 + i * 19.33, i % 6 ? 637 : 643]), 0.8, INK, 0.55, 1);
+  });
+  leftOver(C, R, t, HOT, 0.34); seed(9); line(ring(...C, R), 1.9, INK, 0.95); line(ring(...C, R + 7), 0.8, INK, 0.45, 1); line(ring(...C, R - 5, 0.4, 3.2), 0.7, INK, 0.3, 1);
+  for (let i = 0; i < 60; i++) { const q = (i / 60) * TAU; line([[C[0] + Math.sin(q) * (R + 7), C[1] - Math.cos(q) * (R + 7)], [C[0] + Math.sin(q) * (R + (i % 5 ? 12 : 19)), C[1] - Math.cos(q) * (R + (i % 5 ? 12 : 19))]], i % 5 ? 0.8 : 1.5, INK, 0.75, 1); }
+  figure(C, t, { R, ink: INK, skin: "#33281a", cloth: "#4a3722", hot: HOT });
+}
+function manRoman(t) {
+  const INK = "#f0c9a0", HOT = "#d9a441", C = [350, 350], R = 236;
+  still("m2", () => {
+    paper("#1a1310"); seed(6); const stone = ring(...C, 322); g.fillStyle = grad(0, 0, 700, 700, [0, "#2a1f1a"], [1, "#15100d"]); g.fillRect(0, 0, 700, 700);
+    // a Greek key all around, and a leaf in each corner
+    const key = (x, y, a) => { g.save(); g.translate(x, y); g.rotate(a); line(seg([0, 20], [0, 0], [22, 0], [22, 14], [8, 14], [8, 7], [15, 7]), 1.6, "#b5683c", 0.9, 1); line(seg([0, 20], [28, 20]), 1.6, "#b5683c", 0.9, 1); g.restore(); };
+    for (let i = 0; i < 24; i++) { key(14 + i * 28, 7, 0); key(686 - i * 28, 693, Math.PI); if (i) { key(693, 14 + i * 28 - 28, TAU / 4); key(7, 686 - i * 28 + 28, -TAU / 4); } }
+    for (const [x, y, a] of [[62, 62, 0.25], [638, 62, 0.75], [638, 638, 1.25], [62, 638, 1.75]]) for (let i = -3; i <= 3; i++) { const q = a * Math.PI + i * 0.3, l = limb([[x, y], [x + Math.cos(q) * 26, y + Math.sin(q) * 26], [x + Math.cos(q + i * 0.06) * (54 - Math.abs(i) * 5), y + Math.sin(q + i * 0.06) * (54 - Math.abs(i) * 5)]], [2, 7, 1]); fill(l, "#5a3322"); hatch(l, { gap: 4, c: INK, a: 0.3 }); line([...l, l[0]], 1, INK, 0.7, 1); }
+    fill(stone, "#3a2a22"); hatch(stone, { ang: 0.5, gap: 6, c: INK, a: 0.16 }); hatch(stone, { ang: 2.2, gap: 9, c: "#000", a: 0.4 }); fill(ring(...C, 286), "#2c1f19"); fill(ring(...C, R), "#1c1411"); hatch(ring(...C, R), { ang: 0.2, gap: 8, c: INK, a: 0.08 });
+    for (const [r, w] of [[322, 2], [316, 1], [286, 1.6], [281, 1], [R + 5, 1]]) line(ring(...C, r), w, INK, 0.8, w > 1.5 ? 2 : 1);
+    round("TEMPVS · EDAX · RERVM ·", ...C, 301, -TAU / 4 - 1.36, 22, INK, 0.95, 0.1235); round("SENSIM · SINE · SENSV", ...C, 301, TAU / 4 + 1.18, 22, INK, 0.95, 0.118, true);
+    // cracks and chips: it is old
+    for (let i = 0; i < 5; i++) { let [x, y] = [350 + Math.cos(i * 1.4 + 0.6) * 322, 350 + Math.sin(i * 1.4 + 0.6) * 322]; const p = [[x, y]]; for (let j = 0; j < 7; j++) p.push([(x += (350 - x) * 0.035 + off(9)), (y += (350 - y) * 0.035 + off(9))]); line(seg(...p), 1.3, "#0b0706", 0.9, 1); line(seg(...p.map(([a, b]) => [a + 1.4, b + 1])), 0.8, INK, 0.35, 1); }
+    ROMAN.forEach((n, i) => { const q = ((i + 1) / 12) * TAU - TAU / 4; g.save(); g.translate(350 + Math.cos(q) * 260, 350 + Math.sin(q) * 260); g.rotate(q + (i > 2 && i < 8 ? -TAU / 4 : TAU / 4)); text(n, 0, 0, 23, 0.95, HOT); g.restore(); });
+  });
+  leftOver(C, R, t, "#b5532f", 0.5); seed(9); line(ring(...C, R), 2, INK, 0.9);
+  g.save(); g.translate(350, 350); g.scale(0.895, 0.895); g.translate(-350, -350); figure(C, t, { R: R / 0.895, ink: INK, skin: "#7a3d28", cloth: "#d8c3a0", hot: HOT, laurel: true }); g.restore();
+}
+function manMachine(t) {
+  const INK = "#bcd6d6", HOT = "#e8a24a", C = [350, 342], R = 236, D = "#15242a";
+  still("m3", () => { paper("#0f1b20"); seed(4); for (let i = 0; i <= 28; i++) { line([[i * 25, 0], [i * 25, 700]], 0.6, INK, i % 4 ? 0.05 : 0.11, 1); line([[0, i * 25], [700, i * 25]], 0.6, INK, i % 4 ? 0.05 : 0.11, 1); }
+    // the frame: two posts, an arch and a foot, pinned together
+    for (const s of [-1, 1]) { const x = 350 + s * 300, post = seg([x - 11, 150], [x + 11, 150], [x + 13, 640], [x - 13, 640], [x - 11, 150]); fill(post, D); hatch(post, { ang: 1.5, gap: 4, c: INK, a: 0.26 }); line(post, 1.4, INK, 0.75); for (let y = 200; y < 640; y += 70) line(ring(x, y, 4), 1.2, INK, 0.8, 1); }
+    const foot = seg([24, 640], [676, 640], [688, 672], [12, 672], [24, 640]); fill(foot, D); hatch(foot, { ang: 0.1, gap: 5, c: INK, a: 0.3 }); line(foot, 1.5, INK, 0.8); const arch = [...ring(350, 342, 322, Math.PI + 0.62, TAU - 0.62), ...ring(350, 342, 304, TAU - 0.62, Math.PI + 0.62)]; fill(arch, D); hatch(arch, { gap: 5, c: INK, a: 0.28 }); line([...arch, arch[0]], 1.4, INK, 0.75);
+    text("FIG. I", 64, 40, 18, 0.8, INK); text("de motu temporis", 620, 40, 15, 0.7, INK);
+  });
+  // the large toothed ring goes round with the time, and turns the small wheels
+  seed(15); const turn = t * TAU, teeth = 90, rim = []; for (let i = 0; i < teeth; i++) for (const [o, e] of [[0, 0], [0.2, 1], [0.5, 1], [0.7, 0]]) { const q = turn + ((i + o) / teeth) * TAU; rim.push([C[0] + Math.cos(q) * (R + 22 + e * 9), C[1] + Math.sin(q) * (R + 22 + e * 9)]); }
+  fill(rim, D); hatch(rim, { gap: 6, c: INK, a: 0.2 }); line([...rim, rim[0]], 1.3, INK, 0.85, 1); fill(ring(...C, R + 8), "#0f1b20"); line(ring(...C, R + 8), 1.3, INK, 0.8);
+  for (let i = 0; i < 12; i++) { const q = turn + (i / 12) * TAU; line(ring(C[0] + Math.cos(q) * (R + 15), C[1] + Math.sin(q) * (R + 15), 3), 1.1, INK, 0.8, 1); }
+  for (const [x, y, r, n, v] of [[88, 118, 46, 24, -3.75], [612, 118, 46, 24, -3.75], [96, 588, 36, 18, -5], [604, 588, 36, 18, -5]]) gear(x, y, r, n, turn * v + 0.1, INK, D);
+  // the weight that drives it comes down
+  const y = mix(190, 520, t), w = limb([[50, y], [50, y + 14], [50, y + 48], [50, y + 56]], [4, 15, 15, 10]); line(seg([50, 120], [50, y]), 1.3, HOT, 0.8, 1); fill(w, "#5b4220"); hatch(w, { gap: 4, c: HOT, a: 0.5 }); line([...w, w[0]], 1.5, HOT, 0.95);
+  const y2 = mix(520, 190, t), w2 = limb([[650, y2], [650, y2 + 10], [650, y2 + 26], [650, y2 + 32]], [3, 9, 9, 6]); line(seg([650, 120], [650, y2]), 1.1, INK, 0.7, 1); fill(w2, D); hatch(w2, { gap: 4, c: INK, a: 0.5 }); line([...w2, w2[0]], 1.3, INK, 0.9);
+  leftOver(C, R, t, HOT, 0.26); seed(9); line(ring(...C, R), 1.8, INK, 0.9); for (let i = 0; i < 60; i++) { const q = (i / 60) * TAU; line([[C[0] + Math.sin(q) * R, C[1] - Math.cos(q) * R], [C[0] + Math.sin(q) * (R - (i % 5 ? 5 : 11)), C[1] - Math.cos(q) * (R - (i % 5 ? 5 : 11))]], i % 5 ? 0.8 : 1.6, INK, 0.75, 1); }
+  g.save(); g.translate(...C); g.scale(0.895, 0.895); g.translate(-C[0], -C[1]); figure(C, t, { R: R / 0.895, ink: INK, skin: "#1d3138", cloth: "#2f4a50", hot: HOT }); g.restore();
+  seed(77); for (const [x, y, x2, y2, l] of [[134, 84, 176, 66, "A"], [596, 560, 538, 606, "B"], [350, 585, 420, 620, "C"]]) { line(seg([x, y], [x2, y2]), 0.8, INK, 0.6, 1); line(ring(x2 + 9, y2, 9), 1, INK, 0.7, 1); text(l, x2 + 9, y2, 13, 0.9, INK); }
+}
+
+// ---- the moon: real ground (seas, craters with their own shadows, rays), cut in lines as an old plate
+const MOON = 520; let ground = null;
+function moonGround() {
+  if (ground) return ground; const N = MOON, H = new Float32Array(N * N), A = new Float32Array(N * N), hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v); return mix(mix(hash(i, j), hash(i + 1, j), a), mix(hash(i, j + 1), hash(i + 1, j + 1), a), b); }, fbm = (x, y) => noise(x, y) * 0.5 + noise(x * 2.1, y * 2.1) * 0.27 + noise(x * 4.3, y * 4.3) * 0.15 + noise(x * 9, y * 9) * 0.08;
+  // the seas where they are: Imbrium, Serenitatis, Tranquillitatis, Crisium, Fecunditatis, Nectaris, Procellarum, Humorum, Nubium, Frigoris
+  const seas = [[-0.27, -0.5, 0.31, 0.28], [0.27, -0.42, 0.2, 0.18], [0.46, -0.14, 0.26, 0.19], [0.81, -0.28, 0.1, 0.13], [0.72, 0.1, 0.13, 0.2], [0.5, 0.27, 0.11, 0.11], [-0.66, -0.2, 0.26, 0.42], [-0.55, 0.42, 0.13, 0.13], [-0.22, 0.34, 0.24, 0.17], [-0.02, -0.8, 0.4, 0.06]];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = (x / N) * 2 - 1, v = (y / N) * 2 - 1, w = fbm(u * 5 + 20, v * 5 + 20) - 0.5; let sea = 0; for (const [a, b, p, q] of seas) sea = Math.max(sea, 1 - Math.hypot((u - a) / p, (v - b) / q) + w * 1.1); A[y * N + x] = 0.93 - 0.5 * soft(sea, -0.06, 0.24) + (fbm(u * 14 + 3, v * 14 + 9) - 0.5) * 0.24; H[y * N + x] = fbm(u * 22 + 40, v * 22) * 1.6; }
+  seed(19); const holes = [[-0.08, 0.72, 0.065, 1], [-0.33, -0.15, 0.055, 1], [-0.62, -0.12, 0.035, 0.8], [0.04, 0.5, 0.09, 0], [-0.1, 0.56, 0.06, 0], [0.18, 0.62, 0.07, 0], [0.1, 0.06, 0.05, 0], [-0.03, 0.14, 0.055, 0], [0.36, 0.5, 0.06, 0], [0.55, 0.52, 0.055, 0], [-0.14, -0.72, 0.045, 0]];
+  for (let i = 0; i < 620; i++) { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 0.97, x = Math.cos(a) * r, y = Math.sin(a) * r; holes.push([x, y, 0.006 + 0.05 * Math.pow(rnd(), 5) + (y > 0.2 ? 0.006 * rnd() : 0), 0]); }
+  for (const [a, b, r, rays] of holes) { const X = ((a + 1) / 2) * N, Y = ((b + 1) / 2) * N, Q = (r / 2) * N, flat = Math.max(0.35, Math.sqrt(1 - Math.min(0.9, a * a + b * b)));
+    for (let y = Math.max(0, Math.floor(Y - Q * 2)); y < Math.min(N, Y + Q * 2); y++) for (let x = Math.max(0, Math.floor(X - Q * 2)); x < Math.min(N, X + Q * 2); x++) { const d = Math.hypot((x - X) / flat, y - Y) / Q; if (d > 1.9) continue; const s = d < 1 ? -0.9 + 1.25 * d * d * d : 0.35 * Math.pow(1.9 - d, 2) * 1.23; H[y * N + x] += s * Math.min(7, Q * 0.62) + (d < 0.16 && Q > 9 ? 1.6 : 0); if (rays && d < 1.3) A[y * N + x] += 0.16 * rays; }
+    if (rays) for (let i = 0; i < 26; i++) { const q = rnd() * TAU, L = (0.25 + rnd() * 0.75) * rays * (r > 0.06 ? 1.15 : 0.5) * N * 0.5; for (let e = Q; e < L; e += 0.7) { const x = Math.round(X + Math.cos(q) * e + off(1.3)), y = Math.round(Y + Math.sin(q) * e + off(1.3)); if (x >= 0 && y >= 0 && x < N && y < N) A[y * N + x] += 0.055 * (1 - e / L); } } }
+  return (ground = { H, A });
+}
+/** The moon on a canvas of its own. `light`: where the sun stands (0 in front of it, π behind); `shade`: what the earth's shadow does to a point, and its colour. */
+const plates = {};
+function moonPlate(key, light, { ink = [222, 216, 198], dark = [13, 17, 24], earth = 0.07, lines = 0.62, step = 3.7, shade = null } = {}) {
+  const { H, A } = moonGround(), N = MOON, p = (plates[key] ??= Object.assign(document.createElement("canvas"), { width: N, height: N })), x2 = p.getContext("2d"), img = x2.createImageData(N, N), d = img.data, L = [Math.sin(light) * 0.97, -Math.sin(light) * 0.24, Math.cos(light)];
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const u = (x / N) * 2 - 1, v = (y / N) * 2 - 1, r2 = u * u + v * v; if (r2 >= 0.985) continue; const i = y * N + x, z = Math.sqrt(1 - r2), bx = (H[i + 1] - H[i - 1]) * 0.24, by = (H[i + N] - H[i - N]) * 0.24, lam = (u - bx) * L[0] + (v - by) * L[1] + z * L[2];
+    let b = clamp(A[i], 0, 1.15) * Math.pow(clamp(lam * 1.5 + 0.02), 0.72) * (0.8 + 0.2 * z), c = ink; const e = earth * A[i]; if (shade) { const s = shade(u, v); b *= s.k; c = s.c ?? ink; b += s.glow ? A[i] * s.glow * (0.55 + 0.45 * z) : 0; } b = Math.max(b, e);
+    // cut in lines that bend with the ball: thick where it's light
+    const wave = (v * N * 0.5 + u * u * 16 + Math.sin(u * 5 + v * 3) * 1.6) / step, f = Math.abs((wave % 1 + 1) % 1 - 0.5) * 2, cut = clamp((Math.pow(b, 0.8) * 1.12 - f) * 3.2 + 0.5), m = clamp(mix(b, cut * (0.35 + 0.65 * b), lines)), k = i * 4, edge = clamp((0.985 - r2) * 90); for (let j = 0; j < 3; j++) d[k + j] = mix(dark[j], c[j], m); d[k + 3] = 255 * edge; }
+  x2.putImageData(img, 0, 0); return p;
+}
+const stars = (n, s, top = 700, a = 1) => { seed(s); for (let i = 0; i < n; i++) { const v = rnd(); g.globalAlpha = a * (0.15 + rnd() * 0.65); g.fillStyle = v < 0.2 ? "#ffdcb0" : v < 0.5 ? "#bcd3f5" : "#fff"; g.beginPath(); g.arc(rnd() * 700, rnd() * top, 0.4 + Math.pow(rnd(), 4) * 1.7, 0, TAU); g.fill(); } g.globalAlpha = 1; };
+const pine = (x, y, h, c) => { const p = [[x, y - h]]; for (let i = 1; i <= 7; i++) { const w = h * 0.045 * i + off(h * 0.02); p.push([x + w, y - h + (i * h) / 7.6], [x + w * 0.45, y - h + (i * h) / 7.6 - 2]); } const l = p.slice(1).map(([a, b]) => [2 * x - a + off(2), b]).reverse(); fill([...p, ...l], c); };
+
+function moonLake(t) {
+  const M = [350, 228], r = 152;
+  still("l1", () => { paper("#0a0f17"); g.fillStyle = grad(0, 0, 0, 450, [0, "#070b14"], [0.6, "#111d2c"], [1, "#22323f"]); g.fillRect(0, 0, 700, 450); stars(260, 3, 400, 0.9); });
+  const left = 1 - t, p = moonPlate("lake", Math.PI * t); glow(...M, 340, "168,192,222", 0.34 * left + 0.03); g.drawImage(p, M[0] - r, M[1] - r, 2 * r, 2 * r);
+  // thin clouds cross it, drawn in long strokes
+  seed(33); for (let b = 0; b < 5; b++) { const y = 130 + b * 52 + off(14), x0 = ((rnd() * 900 + t * 260 * (b % 2 ? 1 : 0.6)) % 1100) - 250; for (let i = 0; i < 20; i++) { const x = x0 + off(150), yy = y + off(13), l = 90 + rnd() * 190; line(thru([[x, yy], [x + l * 0.3, yy - 4 + off(4)], [x + l * 0.7, yy + 2 + off(4)], [x + l, yy]]), 2.6 + rnd() * 3, i % 3 ? "#0b121b" : "#7e94a8", i % 3 ? 0.42 : 0.16 + 0.12 * left, 1); } }
+  still("l2", () => {
+    seed(12); const hill = thru([[0, 420], [90, 392], [190, 412], [300, 398], [420, 416], [540, 384], [640, 404], [700, 390]]); fill([...hill, [700, 452], [0, 452]], "#0c151d"); hatch([...hill, [700, 452], [0, 452]], { ang: 0.4, gap: 7, c: SKY, a: 0.12 }); line(hill, 1, SKY, 0.35, 1);
+    for (let i = 0; i < 70; i++) { const x = rnd() * 700, e = Math.abs(x - 350) / 350; if (rnd() < 0.25 + e) pine(x, 452, 18 + rnd() * 24 + e * e * 74, rnd() < 0.5 ? "#070c11" : "#0a1218"); }
+    g.fillStyle = grad(0, 450, 0, 700, [0, "#1b2934"], [0.3, "#0f1922"], [1, "#070b10"]); g.fillRect(0, 450, 700, 250);
+  });
+  // the moon in the water, broken by the ripples
+  seed(21); for (let y = 0; y < 190; y += 3) { const k = y / 190, src = MOON * (1 - k) - 1, w = r * 2 * (0.5 + 0.34 * k), shift = Math.sin(y * 0.35 + t * 14) * (2 + k * 15) + off(4); g.globalAlpha = (0.62 - 0.46 * k) * (rnd() < 0.86 ? 1 : 0.35); g.drawImage(p, 0, clamp(src, 0, MOON - 8), MOON, 8, M[0] - w / 2 + shift, 458 + y, w, 2.5); } g.globalAlpha = 1;
+  for (let i = 0; i < 120; i++) { const y = 456 + Math.pow(rnd(), 1.5) * 236, x = rnd() * 700, l = 12 + ((y - 440) / 240) * 90, near = clamp(1 - Math.abs(x - 350) / 210); line([[x, y], [x + l * 0.5, y - 1], [x + l, y]], 1, "#a9c2d8", 0.08 + near * left * 0.34, 1); }
+  // mist on the water, a boat that crosses it with the time, its lantern lit
+  seed(25); for (let i = 0; i < 16; i++) { g.save(); g.scale(1, 0.13); glow(rnd() * 700, (446 + rnd() * 26) / 0.13, 90 + rnd() * 120, "150,175,196", 0.13); g.restore(); }
+  const x = mix(90, 610, t), y = 540 + Math.sin(t * 20) * 1.5; glow(x + 27, y - 34, 74, "255,186,92", 0.6); const hull = thru([[x - 46, y - 11], [x - 24, y + 5], [x + 16, y + 6], [x + 46, y - 13], [x + 20, y - 5], [x - 20, y - 4]], true); fill(hull, "#05080b"); line([...hull, hull[0]], 1.2, "#c8b48e", 0.7, 1);
+  const cloak = thru([[x - 12, y - 4], [x - 9, y - 30], [x - 3, y - 43], [x + 4, y - 30], [x + 9, y - 4]], true); fill(cloak, "#04070a"); line([...cloak, cloak[0]], 1, "#d8a860", 0.5, 1); line(seg([x + 2, y - 27], [x + 27, y - 46], [x + 27, y - 38]), 1.2, "#c8b48e", 0.8, 1); fill(ring(x + 27, y - 34, 4), "#ffd58a"); line(seg([x - 18, y - 50], [x - 30, y + 24]), 1.2, "#c8b48e", 0.6, 1);
+  for (let i = 0; i < 9; i++) line([[x + 14 + off(14), y + 12 + i * 7], [x + 36 + off(14), y + 12 + i * 7]], 1.4, "#ffbf6a", 0.5 - i * 0.05, 1);
+  still("l3", () => { seed(44); for (let i = 0; i < 60; i++) { const s = i % 2 ? 1 : -1, x = 350 + s * (230 + rnd() * 130), h = 50 + rnd() * 90; line(thru([[x, 704], [x + off(8), 704 - h * 0.6], [x + s * -12 + off(16), 704 - h]]), 1.6, "#05080c", 1, 1); if (rnd() < 0.35) line(seg([x + s * -12, 704 - h], [x + s * -12, 690 - h]), 4, "#0c0f12", 1, 1); } });
+}
+function moonEclipse(t) {
+  const M = [350, 262], r = 168;
+  still("e1", () => { paper("#090a10"); g.fillStyle = grad(0, 0, 0, 700, [0, "#06070d"], [0.7, "#141320"], [1, "#2a1d22"]); g.fillRect(0, 0, 700, 700); });
+  // the darker the moon, the more stars
+  still("e2", () => stars(70, 5, 560, 0.8)); g.globalAlpha = soft(t, 0.25, 1); still("e3", () => { seed(9); for (let i = 0; i < 900; i++) { const u = rnd(), x = u * 760 - 30, y = 520 - u * 470 + (rnd() + rnd() + rnd() - 1.5) * 130; g.globalAlpha = 0.12 + rnd() * 0.3; g.fillStyle = rnd() < 0.3 ? "#ffd9c0" : "#cfdcf7"; g.fillRect(x, y, 1, 1); } g.globalAlpha = 1; stars(330, 6, 600, 1); }); g.globalAlpha = 1;
+  // the earth's round shadow comes over it from the right; in it the moon is copper
+  const S = mix(3.75, 0.25, t), sR = 2.62; const p = moonPlate("eclipse", 0.12, { earth: 0, dark: [16, 8, 9], shade: (u, v) => { const e = Math.hypot(u - S, v + 0.28) - sR, k = clamp(e * 7 + 0.5), into = clamp(-e / 1.6); return { k, glow: (1 - k) * mix(0.3, 0.62, 1 - into) * 0.95, c: k > 0.98 ? null : [mix(224, 222, k), mix(mix(86, 138, 1 - into), 216, k), mix(mix(44, 78, 1 - into), 198, k)] }; } });
+  glow(...M, 330, t > 0.6 ? "214,92,52" : "214,206,190", mix(0.36, 0.3, t)); g.drawImage(p, M[0] - r, M[1] - r, 2 * r, 2 * r);
+  seed(14); for (let i = 0; i < 150; i++) { const q = rnd() * TAU, a = r + 6 + rnd() * 10, b = a + 10 + Math.pow(rnd(), 2) * 74; line([[M[0] + Math.cos(q) * a, M[1] + Math.sin(q) * a], [M[0] + Math.cos(q + 0.03) * b, M[1] + Math.sin(q + 0.03) * b]], 1, rgb([222, 214, 196], [226, 110, 62], soft(t, 0.4, 0.9)), 0.2, 1); }
+  for (let i = 0; i < 60; i++) { const q = (i / 60) * TAU - TAU / 4, gone = i / 60 < t, a = 216, b = i % 5 ? 222 : 230; line([[M[0] + Math.cos(q) * a, M[1] + Math.sin(q) * a], [M[0] + Math.cos(q) * b, M[1] + Math.sin(q) * b]], i % 5 ? 1.1 : 2, gone ? "#e07a4a" : "#d8d2c2", gone ? 0.3 : 0.8, 1); }
+  // a ring of old stones looks on
+  const warm = rgb([150, 156, 170], [206, 104, 66], soft(t, 0.3, 1)); seed(31); const land = thru([[0, 600], [150, 584], [350, 578], [560, 586], [700, 604]]); fill([...land, [700, 700], [0, 700]], "#0b0a0d"); hatch([...land, [700, 700], [0, 700]], { ang: 0.1, gap: 7, c: warm, a: 0.16 }); line(land, 1.2, warm, 0.55, 1);
+  const block = (x, y, w, h, lean = 0) => { const p = seg([x - w / 2 + off(3), y], [x - w / 2 + lean + off(3), y - h + off(5)], [x + w / 2 + lean + off(3), y - h + off(5)], [x + w / 2 + off(3), y], [x - w / 2, y]); fill(p, "#121015"); hatch(p, { ang: 1.4, gap: 5, c: warm, a: 0.26 }); line(p, 1.3, warm, 0.7); };
+  for (const [x, h] of [[96, 92], [168, 104], [536, 106], [610, 88]]) block(x, 606, 30, h, off(5)); block(132, 508, 112, 19); block(572, 506, 116, 18); for (const [x, h] of [[262, 62], [318, 66], [384, 66], [442, 60]]) block(x, 592, 20, h, off(4)); block(290, 531, 84, 12); block(412, 530, 84, 12); block(350, 640, 92, 20); const who = thru([[338, 622], [342, 592], [350, 576], [358, 592], [363, 622]], true); fill(who, "#050406"); line([...who, who[0]], 1, warm, 0.7, 1);
+  for (let i = 0; i < 130; i++) { const x = rnd() * 700, y = 612 + rnd() * 84; line([[x, y], [x + off(4), y - 5 - rnd() * 8]], 1, warm, 0.22, 1); }
+}
+function moonAtlas(t) {
+  const M = [350, 350], r = 176, INK = "#dccfae", left = 1 - t;
+  still("a1", () => {
+    paper("#121418"); seed(3); for (let i = 0; i < 7; i++) glow(rnd() * 700, rnd() * 700, 120 + rnd() * 130, i % 2 ? "70,84,120" : "0,0,0", 0.16); stars(150, 8, 700, 0.55);
+    // the sky of an old atlas: its circles, its figures, its names
+    for (const [x, y, q] of [[350, 350, 330], [350, 350, 304], [350, 350, 232], [350, 350, 214]]) line(ring(x, y, q), q === 330 ? 1.8 : 1, INK, 0.7, q === 330 ? 2 : 1); round("LVNA · PER · NOCTEM · LVCET ·", ...M, 317, -TAU / 4 - 1.38, 17, INK, 0.9, 0.0985); round("OMNIA · MVTANTVR · NIHIL · INTERIT", ...M, 317, TAU / 4 + 1.5, 17, INK, 0.85, 0.0935, true);
+    const sky = [[[46, 60], [88, 42], [112, 78], [84, 112], [46, 60]], [[612, 44], [650, 70], [636, 112], [672, 140]], [[30, 610], [62, 640], [104, 628], [122, 668], [78, 680]], [[590, 664], [622, 634], [660, 646], [676, 604]]]; for (const c of sky) { line(seg(...c), 0.8, INK, 0.45, 1); for (const [x, y] of c) for (const [a, b] of [[0, 5], [5, 0]]) line([[x - a, y - b], [x + a, y + b]], 1.4, GOLD, 0.95, 1); }
+  });
+  const p = moonPlate("atlas", Math.PI * t, { ink: [230, 217, 180], dark: [20, 22, 27], earth: 0.1, lines: 0.85, step: 4.6 }); glow(...M, 250, "210,198,160", 0.2 * left); g.drawImage(p, M[0] - r, M[1] - r, 2 * r, 2 * r); line(ring(...M, r + 1), 1.6, INK, 0.9); line(ring(...M, r + 7), 0.8, INK, 0.5, 1);
+  // around it its faces: those gone by are only an outline
+  for (let i = 0; i < 24; i++) { const k = i / 24, q = k * TAU - TAU / 4, x = 350 + Math.cos(q) * 268, y = 350 + Math.sin(q) * 268, v = i % 2 ? 11 : 19, now = Math.abs(k - t) < 1 / 48, gone = k < t && !now, e = Math.cos((1 - k) * Math.PI); seed(60 + i); if (now) glow(x, y, 52, "231,179,90", 0.7); fill(ring(x, y, v), "#1b1e24"); if (!gone) { const lit = [...ring(x, y, v, -TAU / 4, TAU / 4), ...Array.from({ length: 16 }, (_, j) => { const a = TAU / 4 - (j / 15) * Math.PI; return [x + Math.cos(a) * v * e, y + Math.sin(a) * v]; })]; if (k < 1) fill(lit, now ? "#ffdf9a" : "#cfc3a2", 0.92); } line(ring(x, y, v), now ? 2 : 1, now ? GOLD : INK, gone ? 0.35 : 0.85, 1); }
+  // names of the seas, as the first maps had them
+  seed(70); for (const [n, x, y, a] of [["Mare Imbrium", 302, 262, -0.1], ["M. Serenitatis", 398, 276, 0.08], ["M. Tranquillitatis", 424, 326, 0.14], ["Oceanus", 238, 318, 0], ["Procellarum", 242, 333, 0], ["M. Nubium", 312, 410, 0.05], ["Tycho", 350, 476, 0]]) { const u = (x - 350) / r, lit = clamp((u * Math.sin(Math.PI * t) + Math.sqrt(1 - u * u) * Math.cos(Math.PI * t)) * 2); g.save(); g.translate(x, y); g.rotate(a); text(n, 0, 0, 11.5, 0.85, lit > 0.45 ? "#1c1710" : "#8d846c"); g.restore(); }
+}
+
+// ---- the sundial. The light is behind it, so the shadow comes towards you and goes round as the sun goes down
+const sunAt = (t) => [mix(588, 118, t), mix(120, 332, Math.pow(t, 1.7))];
+function evening(t, h) { g.fillStyle = grad(0, 0, 0, h, [0, rgb([54, 92, 128], [17, 20, 48], t)], [0.55, rgb([150, 158, 158], [112, 52, 74], t)], [1, rgb([232, 190, 128], [226, 104, 48], t)]); g.fillRect(0, 0, 700, h); const S = sunAt(t); glow(...S, 330, "255,200,120", 0.85); seed(21); for (let i = 0; i < 26; i++) { const q = (i / 26) * TAU + 0.1, a = 46, b = 70 + rnd() * 120; line(seg([S[0] + Math.cos(q) * a, S[1] + Math.sin(q) * a], [S[0] + Math.cos(q) * b, S[1] + Math.sin(q) * b]), 1.1, "#ffe9bd", 0.3, 1); } fill(ring(...S, 33), "#fff0c8"); line(ring(...S, 33), 1.5, "#fff7df", 0.9); }
+const clouds = (n, top, h, s, c, a) => { seed(s); for (let k = 0; k < n; k++) { const x = rnd() * 760 - 60, y = top + rnd() * h, w = 70 + rnd() * 130; const p = thru([[x, y], [x + w * 0.2, y - 13 - rnd() * 9], [x + w * 0.42, y - 20 - rnd() * 12], [x + w * 0.66, y - 12 - rnd() * 9], [x + w, y]]); fill(p, c, a * 0.5); hatch(p, { ang: 0.1, gap: 5, c, a }); line(p, 1.2, c, a * 1.6, 1); } };
+/** The dial's face in its own plane, r 250: what is written on it, its hours, its rose; then the shadow. */
+function dialFace(x, y, k, R, t, c) {
+  const s = R / 250, A = (h) => mix(Math.PI * 0.95, Math.PI * 0.05, h);
+  plane(x, y, k, () => { g.scale(s, s); still2(c.key, () => {
+    fill(ring(0, 0, 250), c.stone); hatch(ring(0, 0, 250), { ang: 0.15, gap: 6, c: c.ink, a: 0.17 }); hatch(ring(0, 0, 250), { ang: 1.9, gap: 11, c: "#000", a: 0.26 }); for (const [r, w] of [[249, 2.4], [243, 1], [212, 1.8], [206, 1], [166, 1.4], [72, 1.6], [66, 1]]) line(ring(0, 0, r), w, c.ink, 0.85, w > 1.5 ? 2 : 1);
+    round("SENSIM · SINE · SENSV · AETAS · SENESCIT ·", 0, 0, 228, Math.PI * 0.965, 25, c.ink, 0.95, 0.0755, true); round("VMBRA · SVMVS · TEMPVS · FVGIT ·", 0, 0, 228, Math.PI * 1.06, 25, c.ink, 0.9, 0.0905);
+    // bronze lines of the hours and the halves, a border of lozenges, the curves of the year
+    for (let i = 0; i <= 24; i++) { const a = A(i / 24), h = i % 2 === 0; line(seg([Math.cos(a) * (h ? 76 : 150), Math.sin(a) * (h ? 76 : 150)], [Math.cos(a) * (h ? 166 : 166), Math.sin(a) * (h ? 166 : 166)]), h ? 2 : 1, h ? c.bronze : c.ink, 0.85, 1); } for (const r of [104, 134]) line(ring(0, 0, r, Math.PI * 0.05, Math.PI * 0.95), 1, c.ink, 0.5, 1);
+    for (let i = 0; i < 30; i++) { const a = Math.PI * 1.04 + (i / 29) * Math.PI * 0.92, v = [[0, 170], [0.045, 186], [0, 202], [-0.045, 186]].map(([o, r]) => [Math.cos(a + o) * r, Math.sin(a + o) * r]); fill(v, i % 2 ? c.bronze : c.ink, 0.35); line(seg(...v, v[0]), 1, c.ink, 0.6, 1); }
+    ["VI", "VII", "VIII", "IX", "X", "XI", "XII", "I", "II", "III", "IV", "V", "VI"].forEach((n, i) => { const a = A(i / 12); g.save(); g.translate(Math.cos(a) * 187, Math.sin(a) * 187); g.rotate(a - TAU / 4); g.font = "700 20px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.globalAlpha = 0.95; g.fillStyle = "#000"; g.fillText(n, 1.3, 1.3); g.fillStyle = c.ink; g.fillText(n, 0, 0); g.restore(); });
+    // a sun in the middle, its rays in turns straight and waved
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, b = i % 2 ? 50 : 62, p = [[Math.cos(a - 0.1) * 32, Math.sin(a - 0.1) * 32], [Math.cos(a) * b, Math.sin(a) * b], [Math.cos(a + 0.1) * 32, Math.sin(a + 0.1) * 32]]; fill(p, c.bronze, 0.7); line(seg(...p), 1, c.ink, 0.8, 1); } fill(ring(0, 0, 32), c.stone); line(ring(0, 0, 32), 1.5, c.ink, 0.9);
+    for (let i = 0; i < 6; i++) { const q = 3.4 + i * 1.02; let [X, Y] = [Math.cos(q) * 249, Math.sin(q) * 249]; const p = [[X, Y]]; for (let j = 0; j < 6; j++) p.push([(X += -X * 0.07 + off(11)), (Y += -Y * 0.07 + off(11))]); line(seg(...p), 1.5, "#000", 0.7, 1); }
+  });
+    // the hours gone are gilt; the shadow
+    seed(5); const q = A(t), gone = [[0, 0], ...Array.from({ length: 40 }, (_, i) => { const a = mix(A(0), q, i / 39); return [Math.cos(a) * 166, Math.sin(a) * 166]; })]; if (t > 0.01) { fill(gone, c.bronze, 0.16); hatch(gone, { ang: 1.1, gap: 9, c: c.bronze, a: 0.55, w: 1.5 }); }
+    const l = mix(150, 232, Math.abs(t - 0.5) * 2), n = [-Math.sin(q), Math.cos(q)], tip = [Math.cos(q) * l, Math.sin(q) * l], sh = [[n[0] * 15, n[1] * 15], [tip[0] + n[0] * 3, tip[1] + n[1] * 3], [tip[0] - n[0] * 3, tip[1] - n[1] * 3], [-n[0] * 15, -n[1] * 15]]; fill(sh, "#0b0907", 0.8); hatch(sh, { ang: 0.4, gap: 4, c: "#000", a: 0.7 });
+  });
+}
+function still2(key, draw) { const k = "f" + key; if (!kept[k]) { const c = document.createElement("canvas"), was = g; c.width = c.height = 1040; g = c.getContext("2d"); g.translate(520, 520); g.scale(2, 2); draw(); g = was; kept[k] = c; } g.drawImage(kept[k], -260, -260, 520, 520); }
+/** The bronze blade: cut through with a scroll, the sun on one edge. */
+function gnomon(x, y, h, t) { const lit = t < 0.5, b = [[x - 5, y - 20], [x, y - h], [x + 5, y + 22]], e = [[x, y - h], [x + 10, y - h + 7], [x + 14, y + 24], [x + 5, y + 22]]; seed(8); fill(b, lit ? "#7d5d2e" : "#b98a45"); fill(e, lit ? "#f0c779" : "#7a5a30"); hatch(e, { ang: 1.4, gap: 3.4, c: "#fff0c8", a: 0.5 }); line(seg(...b, b[0]), 1.8, "#ffe9bd"); line(seg(...e, e[0]), 1.5, "#ffe9bd"); for (const v of [0.3, 0.52, 0.74]) { const Y = y + 10 - h * v; fill(ring(x + 7.5, Y, 2.6, 0, TAU, 6), "#2a1c0c", 0.8); } const top = thru([[x + 4, y - h - 4], [x - 7, y - h - 14], [x + 4, y - h - 30], [x + 15, y - h - 14]], true); fill(top, "#e2b25c"); line([...top, top[0]], 1.3, "#fff0c8", 0.9); }
+const STONE = { key: "stone", stone: "#6f6858", ink: "#fbeecb", bronze: "#dfa244" };
+
+function dialCliff(t) {
+  evening(t, 372); clouds(5, 70, 150, 3, rgb([255, 236, 206], [255, 150, 100], t), 0.3);
+  // the sea, its path of light, a headland with a temple, a ship
+  g.fillStyle = grad(0, 352, 0, 700, [0, rgb([96, 134, 142], [122, 66, 66], t)], [0.25, rgb([46, 82, 98], [52, 40, 62], t)], [1, "#11202b"]); g.fillRect(0, 352, 700, 348); const S = sunAt(t); seed(6); for (let i = 0; i < 230; i++) { const y = 356 + Math.pow(rnd(), 1.4) * 300, e = (y - 350) / 300, near = rnd() < 0.5, x = near ? S[0] + off(22 + e * 120) : rnd() * 700, l = 8 + e * 60; line([[x, y], [x + l / 2, y - 1.5], [x + l, y]], 1.2, near ? "#ffdca0" : "#a8c4c8", near ? 0.55 : 0.16, 1); }
+  still("c1", () => { seed(7); const head = thru([[700, 262], [650, 250], [612, 268], [585, 296], [560, 318], [520, 334], [470, 356], [700, 358]]); fill(head, "#2f3034"); hatch(head, { ang: 1.1, gap: 5, c: CLAY, a: 0.4 }); line(head, 1.3, PENCIL, 0.65);
+    const T = [628, 250]; for (let i = 0; i < 6; i++) { const x = T[0] - 30 + i * 12, p = seg([x, T[1] + 2], [x, T[1] - 26], [x + 5, T[1] - 26], [x + 5, T[1] + 2]); fill(p, "#cdbd9c"); line(p, 0.9, "#3a3128", 0.9, 1); } const roof = seg([T[0] - 36, T[1] - 26], [T[0] + 3, T[1] - 44], [T[0] + 41, T[1] - 26], [T[0] - 36, T[1] - 26]); fill(roof, "#b9a684"); line(roof, 1.1, "#fff0cf", 0.9); });
+  const X = mix(60, 420, t); const hull = thru([[X, 372], [X + 10, 384], [X + 44, 385], [X + 60, 368], [X + 44, 376], [X + 12, 377]], true); fill(hull, "#1c1512"); line([...hull, hull[0]], 1, PENCIL, 0.7, 1); const sail = thru([[X + 14, 340], [X + 32, 334], [X + 50, 341], [X + 46, 366], [X + 30, 370], [X + 17, 366]], true); fill(sail, "#e7d2a8"); hatch(sail, { ang: 1.57, gap: 5, c: "#a4472c", a: 0.9, w: 2 }); line([...sail, sail[0]], 1, "#3a2a1e", 0.9, 1);
+  still("c2", () => {
+    // the rock: broad planes in light and dark, cracks, grass and flowers in them, gulls' ledges
+    seed(13); const rock = seg([0, 560], [44, 520], [96, 506], [140, 470], [210, 462], [300, 470], [420, 462], [520, 470], [584, 492], [628, 540], [676, 560], [700, 590], [700, 700], [0, 700], [0, 560]); fill(rock, "#3c3a38"); hatch(rock, { ang: 1.15, gap: 6, c: "#f3dcb2", a: 0.22 });
+    for (const [p, c] of [[[[44, 520], [140, 470], [176, 560], [110, 640], [20, 620]], "#55504a"], [[[584, 492], [628, 540], [600, 640], [520, 700], [500, 600]], "#26262a"], [[[176, 560], [300, 600], [280, 700], [110, 700], [110, 640]], "#302f30"], [[[300, 600], [500, 600], [520, 700], [280, 700]], "#45413d"], [[[628, 540], [700, 590], [700, 700], [600, 700], [600, 640]], "#38373a"]]) { const e = seg(...p, p[0]); fill(e, c); hatch(e, { ang: 0.5 + rnd() * 1.6, gap: 5, c: "#f3dcb2", a: 0.24 }); line(e, 1.3, PENCIL, 0.5); }
+    for (let i = 0; i < 16; i++) { let [x, y] = [rnd() * 700, 540 + rnd() * 140]; const p = [[x, y]]; for (let j = 0; j < 6; j++) p.push([(x += off(15)), (y += 4 + rnd() * 15)]); line(seg(...p), 1.3, "#0e0d0d", 0.8, 1); }
+    for (let i = 0; i < 190; i++) { const side = rnd() < 0.5, x = side ? rnd() * 150 : 560 + rnd() * 140, y = (side ? 560 - x * 0.35 : 480 + (x - 560) * 0.75) + rnd() * 70, h = 9 + rnd() * 22; line(thru([[x, y], [x + off(4), y - h * 0.6], [x + off(10), y - h]]), 1.2, rnd() < 0.7 ? GREEN : "#d6cf8a", 0.6, 1); if (rnd() < 0.16) fill(ring(x + off(5), y - h, 2.6), rnd() < 0.5 ? "#e8785a" : "#f0d58a"); }
+  });
+  const C = [338, 520]; seed(24); const rim = [...ring(...C, 252, 0, Math.PI, 102), ...ring(C[0], C[1] + 38, 252, Math.PI, 0, 102)]; fill(rim, "#4c463b"); hatch(rim, { ang: 1.57, gap: 4.5, c: "#fbeecb", a: 0.36 }); line([...rim, rim[0]], 1.8, "#fbeecb", 0.9); for (let i = 1; i < 26; i++) { const a = (i / 26) * Math.PI, x = C[0] + Math.cos(a) * 252, y = C[1] + Math.sin(a) * 102; line(ring(x, y + 19, 6, 0, TAU, 9), 1.1, "#fbeecb", 0.6, 1); }
+  dialFace(...C, 102 / 252, 252, t, STONE); gnomon(C[0], C[1], 128, t);
+  seed(50); for (const [x, y, s] of [[180, 170, 1], [216, 190, 0.7], [470, 130, 0.8], [500, 210, 0.6]]) { const o = t * 60; line(thru([[x - 15 * s + o, y - 5 * s], [x - 7 * s + o, y - 9 * s], [x + o, y], [x + 7 * s + o, y - 9 * s], [x + 15 * s + o, y - 5 * s]]), 1.7, "#2a2226", 0.9, 1); }
+}
+function dialForum(t) {
+  evening(t, 420); clouds(4, 60, 90, 5, rgb([255, 236, 206], [255, 150, 100], t), 0.3); const V = [350, 372], S = sunAt(t), lit = rgb([226, 200, 160], [206, 126, 84], t), dim = rgb([112, 98, 86], [64, 42, 48], t);
+  const col = (x, y, h, w) => { const p = seg([x - w, y], [x - w * 0.84, y - h], [x + w * 0.84, y - h], [x + w, y], [x - w, y]); fill(p, grad(x - w, 0, x + w, 0, [0, S[0] < x ? lit : dim], [0.45, lit], [1, S[0] < x ? dim : lit])); for (const o of [-0.5, 0, 0.5]) line(seg([x + w * o, y], [x + w * o * 0.84, y - h]), 0.9, "#1d1412", 0.5, 1); line(p, 1.1, "#fff0cf", 0.65, 1); for (const [yy, e] of [[y, 1.35], [y - h, 1.45]]) { const b = seg([x - w * e, yy - w * 0.35], [x + w * e, yy - w * 0.35], [x + w * e, yy + w * 0.35], [x - w * e, yy + w * 0.35], [x - w * e, yy - w * 0.35]); fill(b, lit); line(b, 1, "#2a1c18", 0.9, 1); } };
+  // the temple at the end of the square
+  seed(3); const base = 378; for (let i = 0; i < 4; i++) { const w = 176 - i * 9, p = seg([350 - w, base - i * 8], [350 + w, base - i * 8], [350 + w, base - 8 - i * 8], [350 - w, base - 8 - i * 8], [350 - w, base - i * 8]); fill(p, i % 2 ? dim : lit); line(p, 1, "#2a1c18", 0.7, 1); } const back = seg([216, 346], [216, 222], [484, 222], [484, 346]); fill(back, rgb([66, 50, 48], [30, 18, 26], t)); for (let i = 0; i < 6; i++) col(216 + i * 53.6, 346, 120, 11.5);
+  const beam = seg([196, 224], [504, 224], [504, 198], [196, 198], [196, 224]); fill(beam, lit); line(beam, 1.3, "#2a1c18", 0.9); text("SOLI · INVICTO · SACRVM", 350, 212, 18, 0.9, "#3a2018"); const ped = seg([188, 198], [350, 128], [512, 198], [188, 198]); fill(ped, lit); hatch(ped, { ang: 0.4, gap: 5, c: "#4a2c20", a: 0.35 }); line(ped, 1.6, "#fff0cf", 0.9); const inner = seg([228, 191], [350, 139], [472, 191], [228, 191]); line(inner, 1, "#3a2018", 0.8, 1); fill(ring(350, 174, 13), "#dfa244"); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; line([[350 + Math.cos(a) * 15, 174 + Math.sin(a) * 15], [350 + Math.cos(a) * 21, 174 + Math.sin(a) * 21]], 1.6, "#5a3018", 0.9, 1); } for (const x of [188, 350, 512]) { const st = limb([[x, x === 350 ? 130 : 198], [x, x === 350 ? 112 : 180], [x, x === 350 ? 98 : 166]], [5, 6, 2]); fill(st, dim); line([...st, st[0]], 1, "#fff0cf", 0.7, 1); }
+  // the arcades on both sides, running to the temple
+  for (const s of [-1, 1]) { const at = (k) => 350 + s * mix(372, 178, k), low = (k) => mix(560, 384, k), top = (k) => mix(70, 250, k), wall = seg([at(0), low(0)], [at(0), top(0)], [at(1), top(1)], [at(1), low(1)], [at(0), low(0)]); fill(wall, s > 0 === S[0] > 350 ? dim : lit, 1); hatch(wall, { ang: 1.3, gap: 7, c: "#2a1a18", a: 0.28 }); line(wall, 1.3, "#fff0cf", 0.6);
+    const K = [0, 0.3, 0.54, 0.73, 0.88, 1]; for (let i = 0; i < 5; i++) { const a = mix(K[i], K[i + 1], 0.14), b = mix(K[i], K[i + 1], 0.86), h = 0.56, yA = mix(low(a), top(a), h), yB = mix(low(b), top(b), h), arc = [[at(a), low(a)], [at(a), yA], ...Array.from({ length: 12 }, (_, j) => { const q = (j / 11) * Math.PI, m = (1 - Math.cos(q)) / 2; return [mix(at(a), at(b), m), mix(yA, yB, m) - Math.sin(q) * (low(a) - top(a)) * 0.12]; }), [at(b), yB], [at(b), low(b)]]; fill(arc, rgb([44, 32, 34], [20, 13, 20], t)); line(arc, 1.3, "#fff0cf", 0.7, 1); } for (const h of [0.76, 0.82, 0.96]) line(seg([at(0), mix(low(0), top(0), h)], [at(1), mix(low(1), top(1), h)]), 1.1, "#2a1a18", 0.75, 1); }
+  // the paving, the long shadows on it
+  const floor = [[0, 540], [172, 382], [528, 382], [700, 540], [700, 700], [0, 700]]; fill(floor, rgb([150, 130, 106], [92, 60, 58], t)); g.save(); path(floor); g.clip(); for (let i = -14; i <= 14; i++) line(seg([350 + i * 12, 380], [350 + i * 78, 720]), 1, "#241815", 0.55, 1); for (let i = 0; i < 12; i++) { const y = 384 + Math.pow(i / 11, 1.9) * 320; line(seg([0, y], [700, y]), 1, "#241815", 0.55, 1); } for (let i = 0; i < 60; i++) { const y = 400 + rnd() * 290, x = rnd() * 700; hatch(seg([x, y], [x + 40, y], [x + 46, y + 16], [x - 2, y + 16]), { gap: 4, c: "#fff0cf", a: 0.22 }); } g.restore();
+  const who = (x, y, h, c) => { const d = (x - S[0]) * 0.0035, sh = limb([[x, y], [x + d * h * 2, y + h * 0.8], [x + d * h * 3.4, y + h * 1.4]], [h * 0.13, h * 0.13, h * 0.06]); fill(sh, "#120b0c", 0.4); const p = thru([[x - h * 0.17, y], [x - h * 0.15, y - h * 0.55], [x - h * 0.05, y - h * 0.8], [x + h * 0.08, y - h * 0.78], [x + h * 0.17, y - h * 0.5], [x + h * 0.15, y]], true); fill(p, c); hatch(p, { ang: 1.4, gap: 3, c: "#2a1a18", a: 0.5 }); line([...p, p[0]], 1, "#fff0cf", 0.7, 1); fill(ring(x + 1, y - h * 0.9, h * 0.1), "#8a5a40"); line(ring(x + 1, y - h * 0.9, h * 0.1), 0.9, "#2a1a18", 0.9, 1); };
+  seed(61); who(mix(214, 262, t), 408, 34, "#e8dcc0"); who(mix(232, 280, t), 412, 35, "#a8412c"); who(486, 404, 32, "#dccbaa"); who(mix(620, 560, t), 462, 58, "#e8dcc0");
+  // the dial on its steps and a carved foot
+  const C = [350, 560]; for (const [rx, y, h] of [[330, 654, 30], [286, 628, 28]]) { const p = [...ring(350, y, rx, 0, Math.PI, rx * 0.3), ...ring(350, y + h, rx, Math.PI, 0, rx * 0.3)]; const top = ring(350, y, rx, 0, TAU, rx * 0.3); fill(p, "#4a3c34"); hatch(p, { ang: 1.57, gap: 5, c: "#fbeecb", a: 0.28 }); fill(top, "#857463"); hatch(top, { ang: 0.1, gap: 7, c: "#fbeecb", a: 0.18 }); line(top, 1.3, "#fbeecb", 0.7, 1); }
+  const rim = [...ring(...C, 232, 0, Math.PI, 90), ...ring(C[0], C[1] + 40, 220, Math.PI, 0, 86)]; fill(rim, "#564c40"); hatch(rim, { ang: 1.57, gap: 4.5, c: "#fbeecb", a: 0.34 }); line([...rim, rim[0]], 1.7, "#fbeecb", 0.9); for (let i = 1; i < 21; i++) { const a = (i / 21) * Math.PI, x = C[0] + Math.cos(a) * 228, y = C[1] + Math.sin(a) * 89; line(thru([[x - 9, y + 10], [x, y + 26], [x + 9, y + 10]]), 1.2, "#fbeecb", 0.65, 1); }
+  dialFace(...C, 90 / 232, 232, t, { ...STONE, key: "forum", stone: "#82705c" }); gnomon(C[0], C[1], 122, t);
+}
+function dialObelisk(t) {
+  // Augustus's own: an obelisk for a blade, and the square for a face
+  evening(t, 250); clouds(3, 60, 50, 9, rgb([255, 236, 206], [255, 150, 100], t), 0.3); const C = [350, 446], R = 322, k = 0.52, S = sunAt(t), lit = rgb([214, 190, 154], [188, 110, 78], t), dim = rgb([98, 88, 82], [56, 38, 46], t);
+  seed(4); for (let i = 0; i < 15; i++) { const x = -20 + i * 50, h = 44 + ((i * 37) % 52), p = seg([x, 252], [x, 252 - h], [x + 24, 252 - h - 13], [x + 50, 252 - h], [x + 50, 252]); fill(p, i % 3 ? dim : lit); hatch(p, { ang: 1.4, gap: 6, c: "#20140f", a: 0.3 }); line(p, 1, "#ffe9c4", 0.5, 1); for (let j = 0; j < 3; j++) fill(ring(x + 11 + j * 14, 252 - h * 0.45, 3.6, 0, TAU, 8), "#1b1216", 0.9); } for (const [x, h] of [[70, 96], [120, 120], [560, 110], [604, 130], [646, 90]]) { const p = limb([[x, 256], [x, 256 - h * 0.4], [x, 256 - h]], [9, 12, 1]); fill(p, "#1c2a24"); hatch(p, { ang: 1.5, gap: 4, c: GREEN, a: 0.4 }); line([...p, p[0]], 1, GREEN, 0.5, 1); }
+  g.fillStyle = grad(0, 250, 0, 700, [0, rgb([176, 152, 122], [122, 76, 66], t)], [1, rgb([96, 82, 70], [52, 36, 42], t)]); g.fillRect(0, 250, 700, 450);
+  g.save(); g.beginPath(); g.rect(0, 251, 700, 449); g.clip(); plane(...C, k, () => { still3("ob", () => {
+    hatch(ring(0, 0, 440), { ang: 0, gap: 22, c: "#1d1412", a: 0.5 }); hatch(ring(0, 0, 440), { ang: TAU / 4, gap: 34, c: "#1d1412", a: 0.4 }); fill(ring(0, 0, R), "#00000030"); for (const [r, w] of [[R, 3], [R - 7, 1.2], [R - 46, 2], [150, 1.4]]) line(ring(0, 0, r), w, r === 150 ? "#dfa244" : "#ffeecb", 0.9);
+    // bronze set in the stone: the hours, the curves of the year and the signs
+    const A = (h) => mix(Math.PI * 0.97, Math.PI * 0.03, h); for (let i = 0; i <= 12; i++) { const a = A(i / 12); line(seg([Math.cos(a) * 60, Math.sin(a) * 60], [Math.cos(a) * (R - 46), Math.sin(a) * (R - 46)]), 3, "#e5ab4e", 0.95); const n = ["VI", "VII", "VIII", "IX", "X", "XI", "XII", "I", "II", "III", "IV", "V", "VI"][i]; g.save(); g.translate(Math.cos(a) * (R - 26), Math.sin(a) * (R - 26)); g.rotate(a - TAU / 4); g.font = "700 24px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#ffeecb"; g.globalAlpha = 0.95; g.fillText(n, 0, 0); g.restore(); }
+    for (const r of [110, 190, 230]) line(ring(0, 0, r, Math.PI * 0.03, Math.PI * 0.97), 1.6, "#e5ab4e", 0.7, 1); round("ARIES · TAVRVS · GEMINI · CANCER · LEO · VIRGO", 0, 0, 209, Math.PI * 0.95, 20, "#ffeecb", 0.85, 0.0632, true); round("LIBRA · SCORPIVS · ARCITENENS · CAPER · AMPHORA · PISCES", 0, 0, 170, Math.PI * 0.955, 15, "#ffeecb", 0.7, 0.0535, true); round("IMP · CAESAR · DIVI · F · AVGVSTVS · SOLI · DONVM · DEDIT", 0, 0, R - 26, Math.PI * 1.03, 24, "#ffeecb", 0.85, 0.0545);
+  });
+    seed(5); const q = mix(Math.PI * 0.97, Math.PI * 0.03, t), l = mix(196, 300, Math.abs(t - 0.5) * 2), n = [-Math.sin(q), Math.cos(q)], gone = [[0, 0], ...ring(0, 0, R - 46, Math.PI * 0.97, q)]; if (t > 0.01) { fill(gone, "#e5ab4e", 0.13); hatch(gone, { ang: 1, gap: 12, c: "#e5ab4e", a: 0.5, w: 1.6 }); } const E = (v, o) => [Math.cos(q) * l * v + n[0] * o, Math.sin(q) * l * v + n[1] * o], sh = [E(0, 24), E(0.9, 12), E(1, 0), E(0.9, -12), E(0, -24)]; fill(sh, "#0c0709", 0.72); fill(ring(...E(1.05, 0), 10), "#0c0709", 0.72);
+  }); g.restore();
+  // people, small, with their shadows
+  seed(81); for (let i = 0; i < 26; i++) { const a = rnd() * TAU, r = 90 + rnd() * 300, x = C[0] + Math.cos(a) * r + t * off(40), y = C[1] + Math.sin(a) * r * k, h = 9 + (y - 230) * 0.032; if (y < 284 || y > 690 || Math.abs(x - 350) < 30) continue; fill(limb([[x, y], [x + (x - S[0]) * 0.03, y + h], [x + (x - S[0]) * 0.05, y + h * 1.7]], [h * 0.16, h * 0.16, h * 0.08]), "#0c0709", 0.45); const p = limb([[x, y], [x, y - h * 0.5], [x, y - h * 0.8]], [h * 0.24, h * 0.22, h * 0.1]); fill(p, ["#efe2c6", "#b8492f", "#dfcaa0", "#6f7f86"][i % 4]); fill(ring(x, y - h * 0.95, h * 0.14), "#7a4c36"); }
+  // the obelisk on its base, signs cut in it, a ball on top
+  g.save(); g.translate(0, 54); const B = seg([318, 404], [318, 352], [382, 352], [382, 404], [318, 404]); fill(B, lit); hatch(B, { ang: 1.3, gap: 4, c: "#3a2018", a: 0.4 }); line(B, 1.5, "#ffeecb", 0.9); const ob = [[328, 352], [336, 76], [350, 50], [350, 352]], ob2 = [[350, 50], [364, 76], [372, 352], [350, 352]], L = S[0] < 350; fill(ob, L ? "#e3a877" : "#8a5545"); fill(ob2, L ? "#8a5545" : "#e3a877"); hatch(ob, { ang: 1.5, gap: 4, c: "#3a2018", a: 0.35 }); hatch(ob2, { ang: 1.5, gap: 4, c: "#3a2018", a: 0.35 }); line(seg([328, 352], [336, 76], [350, 50], [364, 76], [372, 352], [328, 352]), 1.7, "#ffeecb", 0.95); line(seg([350, 50], [350, 352]), 1, "#ffeecb", 0.7, 1);
+  for (let i = 0; i < 15; i++) for (const s of [-1, 1]) { const y = 96 + i * 17, x = 350 + s * mix(7.5, 10.5, i / 15), c = "#2c1610"; const m = Math.floor(rnd() * 5); if (m === 0) line(ring(x, y, 4), 1.3, c, 0.9, 1); else if (m === 1) line(thru([[x - 5, y], [x, y - 4], [x + 5, y]]), 1.4, c, 0.9, 1); else if (m === 2) line(seg([x, y - 5], [x, y + 5]), 1.5, c, 0.9, 1), line(seg([x - 4, y - 2], [x + 4, y - 2]), 1.3, c, 0.9, 1); else if (m === 3) line(thru([[x - 5, y + 3], [x - 2, y - 3], [x + 1, y + 3], [x + 5, y - 3]]), 1.3, c, 0.9, 1); else fill(seg([x - 3, y - 4], [x + 4, y], [x - 3, y + 4]), c, 0.85); }
+  fill(ring(350, 40, 11), "#f0c060"); line(ring(350, 40, 11), 1.5, "#fff3d0", 0.95); text("SOLI · DONVM", 350, 378, 8, 0.95, "#3a1c12"); g.restore();
+}
+function still3(key, draw) { const k = "g" + key; if (!kept[k]) { const c = document.createElement("canvas"), was = g; c.width = c.height = 1400; g = c.getContext("2d"); g.translate(700, 700); g.scale(1.55, 1.55); draw(); g = was; kept[k] = c; } g.drawImage(kept[k], -700 / 1.55, -700 / 1.55, 1400 / 1.55, 1400 / 1.55); }
+
+// ---- the tree: the sky goes once round behind it, from the last stars to the first ones
+const night = (t) => mix(1 - soft(t, 0, 0.22) * 0.94, 1, soft(t, 0.72, 0.95));
+function skyOver(t, h) {
+  const n = night(t), day = 1 - n, low = soft(Math.abs(t - 0.42), 0.16, 0.4) * clamp(1.25 - n * 0.75); g.fillStyle = grad(0, 0, 0, h, [0, rgb([10, 14, 32], [52, 98, 132], day)], [0.6, rgb([24, 30, 58], [120, 164, 172], day)], [1, rgb(rgb3([40, 44, 74], [188, 204, 186], day), [226, 126, 78], low * 0.85)]); g.fillRect(0, 0, 700, h);
+  // the Milky Way, hardly there by day
+  g.globalAlpha = 0.07 + 0.8 * Math.pow(n, 1.6); still("way", () => { seed(91); for (let i = 0; i < 26; i++) { const u = i / 25; glow(mix(-20, 690, u), mix(330, 10, u) + off(20), 70 + rnd() * 55, i % 3 ? "126,142,196" : "196,150,160", 0.16); } for (let i = 0; i < 2600; i++) { const u = rnd(), w = (rnd() + rnd() + rnd() - 1.5) * 66; g.globalAlpha = 0.14 + rnd() * 0.5; g.fillStyle = rnd() < 0.25 ? "#ffdcc0" : "#dbe5ff"; const s = rnd() < 0.05 ? 1.7 : 0.9; g.fillRect(mix(-30, 720, u) + w * 0.4, mix(338, -4, u) + w, s, s); } for (let i = 0; i < 12; i++) { const u = 0.2 + rnd() * 0.6; g.save(); glow(mix(-20, 690, u) + off(18), mix(330, 10, u) + off(12), 26 + rnd() * 20, "8,10,24", 0.4); g.restore(); } g.globalAlpha = 1; stars(190, 17, 470, 1); });
+  g.globalAlpha = 1; const a = mix(Math.PI * 1.04, Math.PI * -0.05, clamp(t / 0.82)), x = 350 + Math.cos(a) * 330, y = h - 20 - Math.sin(a) * 320; if (t < 0.9) { glow(x, y, 240, "255,206,130", 0.75 * (1 - soft(t, 0.8, 0.9))); fill(ring(x, y, 27), rgb([255, 190, 120], [255, 244, 212], 1 - low)); line(ring(x, y, 27), 1.4, "#fff4d8", 0.85); }
+  return { n, day, low, tint: rgb([54, 62, 92], [255, 255, 255], 0.28 + day * 0.72) };
+}
+const rgb3 = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
+/** The land and the tree are drawn on a sheet of their own, and the night falls on all of it at once. */
+let under = null, sheet = null;
+function land() { sheet ??= Object.assign(document.createElement("canvas"), { width: 1000, height: 1000 }); under = g; g = sheet.getContext("2d"); g.setTransform(1000 / 700, 0, 0, 1000 / 700, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, 700, 700); }
+function dusk(s) { g.globalCompositeOperation = "source-atop"; g.globalAlpha = s.n * 0.5; g.fillStyle = "#0e1440"; g.fillRect(0, 0, 700, 700); g.globalAlpha = s.low * 0.16; g.fillStyle = "#e8813e"; g.fillRect(0, 0, 700, 700); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1; g = under; g.drawImage(sheet, 0, 0, 700, 700); }
+const blade = (x, y, a, l, w, c, vein = "#eaf3cf") => { const d = [Math.cos(a), Math.sin(a)], n = [-d[1], d[0]], p = thru([[x, y], [x + d[0] * l * 0.35 + n[0] * w, y + d[1] * l * 0.35 + n[1] * w], [x + d[0] * l, y + d[1] * l], [x + d[0] * l * 0.35 - n[0] * w, y + d[1] * l * 0.35 - n[1] * w]], true); fill(p, c, 0.94); g.globalAlpha = 0.5; g.strokeStyle = vein; g.lineWidth = 0.9; path(p); g.stroke(); if (l > 16) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + d[0] * l * 0.94, y + d[1] * l * 0.94); g.stroke(); } g.globalAlpha = 1; };
+const fern = (x, y, s, c) => { for (let i = 0; i < 7; i++) { const a = -Math.PI * (0.12 + i * 0.127) + off(0.06), e = [x + Math.cos(a) * s, y + Math.sin(a) * s * 0.85 + s * 0.16], m = [x + Math.cos(a) * s * 0.5, y + Math.sin(a) * s * 0.72], p = thru([[x, y], m, e]); line(p, 1.1, c, 0.8, 1); p.forEach(([u, v], j) => { if (j % 2 || j < 2) return; const k = 1 - j / p.length, l = s * 0.2 * k + 2; for (const o of [-1, 1]) line([[u, v], [u + Math.cos(a + o * 1.2) * l, v + Math.sin(a + o * 1.2) * l]], 1.2, c, 0.75, 1); }); } };
+const bigLeaf = (x, y, a, l, c) => { blade(x, y, a, l, l * 0.3, c); g.strokeStyle = "#dfeebc"; g.lineWidth = 0.8; for (let i = 1; i < 8; i++) for (const o of [-1, 1]) { const u = (i / 9) * l, w = Math.sin(Math.min(1, i / 7.5) * Math.PI) * l * 0.25; g.globalAlpha = 0.4; g.beginPath(); g.moveTo(x + Math.cos(a) * u, y + Math.sin(a) * u); g.lineTo(x + Math.cos(a) * (u + w * 0.5) - Math.sin(a) * w * o, y + Math.sin(a) * (u + w * 0.5) + Math.cos(a) * w * o); g.stroke(); } g.globalAlpha = 1; };
+const boulder = (x, y, r, c = "#4a4a48") => { const p = thru(Array.from({ length: 8 }, (_, i) => { const a = Math.PI + (i / 7) * Math.PI; return [x + Math.cos(a) * r * (0.9 + rnd() * 0.25), y + Math.sin(a) * r * 0.66 * (0.85 + rnd() * 0.3)]; })); fill(p, c); hatch(p, { ang: 0.9, gap: 4.5, c: PENCIL, a: 0.3 }); line([...p, p[0]], 1.3, PENCIL, 0.7); };
+
+function treePalm(t) {
+  const s = skyOver(t, 470); land();
+  still("p1", () => { g.fillStyle = grad(0, 440, 0, 560, [0, "#5fa3a6"], [0.5, "#2f7480"], [1, "#77b9ae"]); g.fillRect(0, 440, 700, 130); seed(2); const isle = thru([[0, 440], [40, 414], [110, 396], [170, 412], [230, 436], [250, 441]]); fill(isle, "#3f6b5c"); hatch(isle, { ang: 1.1, gap: 5, c: GREEN, a: 0.5 }); line(isle, 1.2, PENCIL, 0.6); for (let i = 0; i < 130; i++) { const y = 446 + Math.pow(rnd(), 1.3) * 100, l = 10 + (y - 440) * 0.7, x = rnd() * 720 - 20; line(thru([[x, y], [x + l * 0.5, y - 2], [x + l, y]]), 1.2, rnd() < 0.5 ? "#d9f2e6" : "#1f5866", 0.5, 1); }
+    const sand = thru([[0, 560], [120, 546], [260, 552], [420, 538], [560, 528], [700, 512]]); for (const o of [-12, -5]) line(sand.map(([x, y]) => [x, y + o + Math.sin(x * 0.03) * 3]), 3, "#f4fff8", 0.75); fill([...sand, [700, 700], [0, 700]], "#b99a6c"); hatch([...sand, [700, 700], [0, 700]], { ang: 0.12, gap: 7, c: "#fff0cd", a: 0.4 }); hatch([...sand, [700, 700], [0, 700]], { ang: 0.5, gap: 16, c: "#6a4c2c", a: 0.4 }); line(sand, 1.5, "#fff0cd", 0.8);
+    for (let i = 0; i < 240; i++) { g.globalAlpha = 0.5; g.fillStyle = rnd() < 0.5 ? "#7a5a36" : "#fff3d6"; g.fillRect(rnd() * 700, 560 + rnd() * 140, 1.6, 1.3); } g.globalAlpha = 1;
+    boulder(590, 590, 44, "#5c5750"); boulder(640, 604, 30, "#6e675c"); boulder(66, 640, 26, "#6e675c"); for (const [x, y, z] of [[560, 604, 46], [676, 612, 60], [40, 650, 54], [110, 664, 34]]) fern(x, y, z, "#3f7d4c"); for (const [x, y] of [[250, 660], [440, 672], [520, 640]]) { for (let i = 0; i < 6; i++) line([[x, y], [x + Math.cos(Math.PI + i * 0.63) * 8, y + Math.sin(Math.PI + i * 0.63) * 7]], 1.3, "#fff3d6", 0.9, 1); line(ring(x, y, 8, Math.PI, TAU, 7), 1.3, "#fff3d6", 0.9, 1); } for (let i = 0; i < 46; i++) bigLeaf((i % 2 ? 690 : 6) + off(44), 700 + off(8), -TAU / 4 + (i % 2 ? -0.3 : 0.3) + off(0.9), 30 + rnd() * 56, ["#2f6a42", "#3f7f4b", "#5a9a56"][i % 3]); });
+  // one palm, leaning to the sea; a ring of its trunk for every frond it lost
+  const palm = (x, y, H, lean, k, sd) => { if (k <= 0.01) return; seed(sd); const h = H * Math.pow(k, 0.8), pts = [[x, y], [x + lean * 0.18 * k, y - h * 0.34], [x + lean * 0.5 * k, y - h * 0.7], [x + lean * k, y - h]], w = mix(3, 15, k) * (H / 400), p = limb(pts, [w * 1.7, w * 1.02, w * 0.84, w * 0.72]); fill(p, "#7a6046"); hatch(p, { ang: 1.35, gap: 4, c: "#f2dcb4", a: 0.5 }); line([...p, p[0]], 1.5, "#ffeccb", 0.85); const mid = thru(pts); for (let i = 3; i < mid.length; i += 2) { const q = mid[i], v = w * mix(1.15, 0.72, i / mid.length); line(thru([[q[0] - v, q[1] - 1], [q[0], q[1] + 4], [q[0] + v, q[1] - 2]]), 1, "#3a2a1c", 0.7, 1); }
+    const T = pts[3], n = Math.round(mix(3, 15, k)), L = mix(34, 168, Math.pow(k, 0.75)) * (H / 400); const fr = []; for (let i = 0; i < n; i++) fr.push([-Math.PI * 1.13 + (i / Math.max(1, n - 1)) * Math.PI * 1.26 + off(0.12), 0.85 + rnd() * 0.3, rnd()]); fr.sort((a, b) => Math.sin(b[0]) - Math.sin(a[0]));
+    for (const [a, z, c] of fr) { const l = L * z, up = Math.max(0, -Math.sin(a)), sag = l * (0.62 - up * 0.34), rib = thru([T, [T[0] + Math.cos(a) * l * 0.36, T[1] + Math.sin(a) * l * 0.5 - l * 0.1], [T[0] + Math.cos(a) * l * 0.76, T[1] + Math.sin(a) * l * 0.62 + sag * 0.24], [T[0] + Math.cos(a) * l, T[1] + Math.sin(a) * l * 0.5 + sag]]); const col = ["#3f7f4b", "#559a55", "#7ab862", "#2f6a42"][Math.floor(c * 4)]; for (let i = 2; i < rib.length; i++) { const [u, v] = rib[i], o = rib[i - 1], d = Math.atan2(v - o[1], u - o[0]), e = i / rib.length, m = l * 0.34 * Math.sin(Math.min(1, e * 1.1 + 0.1) * Math.PI * 0.86) + 4; for (const q of [-1, 1]) { const b = d + q * 0.95 + (q * Math.cos(d) > 0 ? 0.25 : -0.05); g.strokeStyle = i % 3 ? col : "#a9d47e"; g.globalAlpha = 0.92; g.lineWidth = 2.5 * (H / 400) * (1 - e * 0.45); g.beginPath(); g.moveTo(u, v); g.quadraticCurveTo(u + Math.cos(b) * m * 0.6, v + Math.sin(b) * m * 0.6, u + Math.cos(b) * m, v + Math.sin(b) * m + m * 0.3); g.stroke(); } } g.globalAlpha = 1; line(rib, 1.8, "#d9e8a4", 0.9, 1); }
+    if (k > 0.72) for (let i = 0; i < Math.round((k - 0.72) * 22); i++) { const q = 0.5 + i * 0.9, X = T[0] + Math.cos(q) * 13 * (H / 400), Y = T[1] + 12 + Math.abs(Math.sin(q)) * 9, r = 10 * (H / 400); fill(ring(X, Y, r), i % 2 ? "#8a5c30" : "#a5a04a"); hatch(ring(X, Y, r), { gap: 3, c: "#ffeccb", a: 0.5 }); line(ring(X, Y, r), 1.2, "#2a1c10", 0.9, 1); } };
+  palm(566, 570, 250, 74, soft(t, 0.34, 1), 8); palm(300, 606, 400, 70, mix(0.05, 1, Math.pow(t, 0.85)), 5);
+  seed(66); if (t > 0.94) for (const [x, y] of [[230, 622], [360, 634]]) { fill(ring(x, y, 9), "#8a5c30"); line(ring(x, y, 9), 1.2, "#2a1c10", 0.9, 1); } dusk(s);
+}
+/** Branches that were all thought out at the start, so what has grown stays where it is. */
+function grow(t, k) {
+  const wood = [], tips = []; seed(k.seed);
+  (function go(x, y, a, len, w, depth, born) { a = clamp(a, -Math.PI + k.up, -k.up); const v = Math.sqrt(clamp((t - born) / 0.3)), size = 0.22 + 0.78 * clamp(t * 1.1), pts = [[x, y]], turn = Array.from({ length: 4 }, () => off(k.wild)); let [px, py, q] = [x, y, a]; for (const o of turn) { q += o + (k.flat ?? 0) * (Math.cos(q) > 0 ? 1 : -1) * 0.25 * (q < -0.25 && q > -2.9 ? 1 : 0); px += (Math.cos(q) * len * v * size) / 4; py += (Math.sin(q) * len * v * size) / 4; pts.push([px, py]); }
+    if (v > 0.02) wood.push([pts, w * size * (0.3 + 0.7 * v), depth]); if (depth <= 2) for (let i = 1; i <= 4; i++) tips.push([...pts[i], born + 0.07 + rnd() * 0.2, rnd(), size, depth]); const n = depth ? (rnd() < k.three ? 3 : 2) : 0; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * k.spread * (0.85 + rnd() * 0.3) + off(0.12); go(px, py, q + o, len * (k.keep + rnd() * 0.1), w * 0.64, depth - 1, born + 0.09 + rnd() * 0.05); } })(k.x, k.y, -TAU / 4 + (k.lean ?? 0), k.len, k.w, k.depth, -0.14);
+  return { wood, tips };
+}
+const bark = (wood, c, l) => { for (const [pts, w] of wood) { const p = limb(pts, [w * 1.1, w * 0.92, w * 0.74]); fill(p, c); if (w > 2.5) { hatch(p, { ang: 1.3, gap: 3.6, c: l, a: 0.46 }); hatch(p, { ang: 1.7, gap: 7, c: "#1b120c", a: 0.5 }); } } for (const [pts, w] of wood) if (w > 1.2) { const p = limb(pts, [w * 1.1, w * 0.92, w * 0.74]), m = p.length / 2; line(p.slice(0, m), w > 3 ? 1.4 : 0.9, l, 0.75, 1); line(p.slice(m), w > 3 ? 1.4 : 0.9, l, 0.75, 1); } };
+function treeFlame(t) {
+  const s = skyOver(t, 500), X = 340; land();
+  still("f1", () => { seed(4); for (const [pts, c, a] of [[[[0, 452], [90, 400], [190, 440], [300, 388], [430, 438], [560, 380], [700, 430]], "#47707a", 0.3], [[[0, 486], [130, 462], [280, 484], [430, 456], [590, 482], [700, 458]], "#33614f", 0.45]]) { const p = thru(pts); fill([...p, [700, 620], [0, 620]], c); hatch([...p, [700, 620], [0, 620]], { ang: 1.1, gap: 7, c: "#d8efc8", a }); line(p, 1.2, PENCIL, 0.55); }
+    // a waterfall far off, its river coming by
+    const fall = seg([556, 388], [572, 388], [578, 470], [548, 470]); fill(fall, "#dcefee", 0.9); for (let i = 0; i < 7; i++) line(seg([558 + i * 2.2, 388], [551 + i * 4, 470]), 1, "#7fb0b6", 0.8, 1); const field = thru([[0, 524], [160, 506], [340, 516], [520, 500], [700, 518]]); fill([...field, [700, 700], [0, 700]], "#3d6a3e"); hatch([...field, [700, 700], [0, 700]], { ang: 0.2, gap: 7, c: "#cfe59a", a: 0.36 }); line(field, 1.4, PENCIL, 0.6); const river = [...thru([[556, 500], [590, 530], [520, 566], [560, 620], [470, 704]]), ...thru([[700, 704], [676, 628], [600, 566], [640, 528], [576, 500]])]; fill(river, "#5d9ea4"); hatch(river, { ang: 0.05, gap: 6, c: "#e5fbf4", a: 0.6 }); line([...river, river[0]], 1.3, "#e5fbf4", 0.6, 1); for (const [x, y, r] of [[470, 690, 24], [700, 600, 30], [520, 596, 14], [650, 560, 12]]) boulder(x, y, r); });
+  const { wood, tips } = grow(t, { seed: 23, x: X, y: 590, len: 132, w: 23, depth: 5, spread: 0.98, keep: 0.7, three: 0.55, wild: 0.13, flat: 0.3, up: 0.34 });
+  // its roots stand out of the ground like walls
+  const r = soft(t, 0.2, 0.95); seed(9); for (const [o, h] of [[-1, 1], [1, 0.9], [-0.45, 0.6], [0.5, 0.62]]) { const p = thru([[X + o * 8, 590 - 74 * h * r], [X + o * 30 * r, 590 - 26 * h * r], [X + o * 92 * r, 600 + 16 * Math.abs(o)], [X + o * 20 * r, 610]], true); fill(p, "#665040"); hatch(p, { ang: 1.2, gap: 4, c: "#f2dcb4", a: 0.45 }); line([...p, p[0]], 1.3, "#f2dcb4", 0.75, 1); }
+  bark(wood, "#665040", "#f2dcb4"); seed(71); const flower = soft(t, 0.62, 1);
+  for (const [x, y, born, c, size, d] of tips) { const k = clamp((t - born) / 0.12); for (let i = 0; i < 9; i++) { const a = rnd() * TAU, e = (8 + rnd() * 34) * size, z = rnd(), red = rnd(); if (k <= 0) continue; const u = x + Math.cos(a) * e * 1.35, v = y + Math.sin(a) * e * 0.46 - 5; if (red < flower * 0.72) { const q = 4.4 + z * 4; fill(ring(u, v, q * k), ["#d8402c", "#ef6a3a", "#f59a4a"][Math.floor(c * 3)], 0.95); g.globalAlpha = 0.6; g.strokeStyle = "#ffe0b8"; g.lineWidth = 0.9; g.beginPath(); g.arc(u, v, q * k, 0, TAU); g.stroke(); g.globalAlpha = 1; } else blade(u, v, a * 0.35 + (Math.cos(a) > 0 ? 0 : Math.PI), (9 + z * 9) * k, 3.2 * k, ["#3f7f4b", "#5a9a56", "#86bd66"][Math.floor(c * 3)]); } }
+  // petals on the grass, and the undergrowth
+  seed(72); for (let i = 0; i < 70 * flower; i++) fill(ring(X + off(210), 610 + rnd() * 70, 2.6, 0, TAU, 1.7), "#e2573a", 0.9); still("f2", () => { seed(73); for (let i = 0; i < 260; i++) { const x = rnd() * 480, y = 560 + rnd() * 140, h = 7 + rnd() * 15; line(thru([[x, y], [x + off(3), y - h * 0.6], [x + off(8), y - h]]), 1.2, rnd() < 0.6 ? "#9cc476" : "#2c5836", 0.7, 1); } for (const [x, y, z] of [[60, 610, 62], [150, 660, 52], [20, 690, 80], [436, 640, 44], [250, 690, 40]]) fern(x, y, z, "#a5d07c"); for (let i = 0; i < 30; i++) bigLeaf(-6 + rnd() * 90, 712, -1.1 + off(0.8), 50 + rnd() * 60, ["#26593a", "#357348", "#4f8f50"][i % 3]); for (const [x, y] of [[120, 620], [210, 655], [404, 668], [90, 672]]) for (let i = 0; i < 5; i++) blade(x, y, -TAU / 4 + (i - 2) * 0.5, 17, 5, i % 2 ? "#f4b04a" : "#e88a3c", "#fff0cf"); }); dusk(s);
+}
+function treeBanyan(t) {
+  const s = skyOver(t, 520), X = 350; land();
+  still("b1", () => { seed(6); for (const [y, c, a] of [[440, "#567f86", 0.25], [478, "#3b6a5f", 0.35]]) for (let i = 0; i < 24; i++) { const x = i * 31 - 10 + off(8), r = 26 + rnd() * 24, p = thru(Array.from({ length: 9 }, (_, j) => { const q = Math.PI + (j / 8) * Math.PI; return [x + Math.cos(q) * r, y + 20 + Math.sin(q) * r * (1.1 + rnd() * 0.3)]; })); fill([...p, [x + r, 560], [x - r, 560]], c); hatch(p, { ang: 1, gap: 6, c: "#d8efc8", a }); line(p, 1, PENCIL, 0.35, 1); } const f = thru([[0, 560], [180, 540], [350, 548], [540, 536], [700, 556]]); fill([...f, [700, 700], [0, 700]], "#33573a"); hatch([...f, [700, 700], [0, 700]], { ang: 0.15, gap: 6, c: "#bcd98a", a: 0.32 }); line(f, 1.3, PENCIL, 0.5);
+    // old steps and a fallen head of stone, under moss
+    for (let i = 0; i < 3; i++) { const p = seg([500 - i * 14, 640 + i * 15], [640 + i * 12, 640 + i * 15], [640 + i * 12, 655 + i * 15], [500 - i * 14, 655 + i * 15], [500 - i * 14, 640 + i * 15]); fill(p, "#686658"); hatch(p, { gap: 5, c: GREEN, a: 0.5 }); line(p, 1.3, PENCIL, 0.7); } const h = thru([[556, 640], [552, 604], [566, 580], [590, 574], [612, 584], [620, 612], [614, 640]]); fill(h, "#74705f"); hatch(h, { ang: 1, gap: 4, c: "#e7e6c6", a: 0.4 }); line(h, 1.5, PENCIL, 0.85); for (const o of [-1, 1]) line(thru([[586 + o * 7, 604], [586 + o * 14, 600], [586 + o * 21, 605], [586 + o * 14, 608], [586 + o * 7, 604]]), 1.3, "#1d1c16", 0.9, 1); line(thru([[586, 600], [582, 619], [591, 620]]), 1.3, "#1d1c16", 0.8, 1); line(thru([[575, 628], [586, 631], [598, 627]]), 1.4, "#1d1c16", 0.9, 1); hatch(thru([[552, 604], [566, 580], [590, 574], [604, 580], [578, 590], [562, 614]], true), { gap: 3, c: "#8fc06a", a: 0.9 }); });
+  const { wood, tips } = grow(t, { seed: 46, x: X, y: 606, len: 142, w: 34, depth: 5, spread: 1.05, keep: 0.7, three: 0.6, wild: 0.15, flat: 0.34, up: 0.3 });
+  // roots come down from the branches; the first to land are trunks by the end
+  seed(81); const down = wood.filter(([, , d]) => d <= 3 && d >= 1).map(([p]) => p[2]).filter((_, i) => i % 2 === 0); for (const [x, y] of down) { const at = 0.3 + rnd() * 0.5, v = clamp((t - at) / 0.3), o = off(12), to = 590 + rnd() * 44, thick = rnd() < 0.34 ? 7 : 1.7; if (v <= 0 || Math.abs(x - X) < 34) continue; const e = mix(y, to, v), p = [[x, y], [x + o * 0.5, mix(y, e, 0.5)], [x + o, e]]; if (thick > 2 && v === 1) { const w = thick * clamp((t - at - 0.3) / 0.25, 0.25, 1), l = limb(p, [w * 0.8, w * 0.8, w * 1.7]); fill(l, "#6d5a48"); hatch(l, { ang: 1.4, gap: 4, c: "#ecd9b6", a: 0.45 }); line([...l, l[0]], 1.1, "#ecd9b6", 0.7, 1); } else line(thru(p), 1.6, "#b79c78", 0.8, 1); }
+  const r = soft(t, 0.15, 0.9); for (let i = 0; i < 9; i++) { const o = (i - 4) / 4; line(thru([[X + o * 26 * r, 596], [X + o * 66 * r, 612 + (i % 3) * 5], [X + o * 132 * r, 622 + (i % 2) * 15]]), 7 * r + 0.5, "#6d5a48", 1, 1); line(thru([[X + o * 26 * r, 593], [X + o * 66 * r, 608 + (i % 3) * 5], [X + o * 132 * r, 619 + (i % 2) * 15]]), 1.1, "#ecd9b6", 0.7, 1); }
+  bark(wood, "#6d5a48", "#ecd9b6"); seed(82); for (let i = 0; i < 9 * r; i++) line(thru([[X - 20 + i * 5, 600], [X - 16 + i * 4 + off(6), 550], [X - 18 + i * 5 + off(6), 500]]), 2, i % 2 ? "#3a2c22" : "#ecd9b6", 0.5, 1);
+  for (const [x, y, born, c, size] of tips) { const k = clamp((t - born) / 0.12); for (let i = 0; i < 8; i++) { const a = rnd() * TAU, e = (8 + rnd() * 40) * size, z = rnd(); if (k > 0) blade(x + Math.cos(a) * e * 1.2, y + Math.sin(a) * e * 0.6 - 6, rnd() * TAU, (11 + z * 9) * k, 4.6 * k, ["#2c6540", "#3f7f4b", "#62a257", "#9ccc6c"][Math.floor(c * 4)]); } }
+  // at the end orchids on the trunk, and a toucan comes to sit
+  seed(83); const o = soft(t, 0.7, 1); for (let i = 0; i < 9 * o; i++) { const x = X + off(40), y = 470 + rnd() * 110; for (let j = 0; j < 5; j++) blade(x, y, (j / 5) * TAU, 10, 3.4, i % 2 ? "#e58ac0" : "#f3c1e0", "#fff"); fill(ring(x, y, 2.2), "#f5d04a"); }
+  still("b2", () => { seed(84); for (const [x, y, z] of [[70, 636, 70], [170, 676, 56], [440, 690, 50], [664, 660, 64]]) fern(x, y, z, "#9ccb78"); for (let i = 0; i < 54; i++) { const L = i % 2, x = (L ? 704 : -4) + off(60); bigLeaf(x, 712, -TAU / 4 + (L ? -0.45 : 0.45) + off(0.7), 56 + rnd() * 74, ["#1f4e35", "#2f6c44", "#4c8c50"][i % 3]); } for (const [x, y] of [[226, 660], [300, 684], [404, 656]]) for (let i = 0; i < 6; i++) blade(x, y, -TAU / 4 + (i - 2.5) * 0.42, 22, 5, i % 2 ? "#ef6a5a" : "#f59a4a", "#ffe9cf"); });
+  if (t > 0.9) { const [x, y] = [212, mix(330, 384, soft(t, 0.9, 0.98))]; const b = thru([[x, y], [x - 13, y + 20], [x - 9, y + 46], [x + 1, y + 72], [x + 10, y + 44], [x + 13, y + 14]], true); fill(b, "#14161a"); line([...b, b[0]], 1.3, PENCIL, 0.8, 1); fill(ring(x + 4, y + 12, 9, 0, TAU, 11), "#fbf3dc"); const bill = thru([[x + 6, y + 2], [x + 26, y - 1], [x + 47, y + 9], [x + 41, y + 15], [x + 10, y + 13]], true); fill(bill, "#f08a32"); line([...bill, bill[0]], 1.3, "#2a1608", 0.9, 1); fill(ring(x + 42, y + 10, 4), "#15120f"); fill(ring(x + 2, y + 6, 2.7), "#12161c"); line(ring(x + 2, y + 6, 4), 1.2, "#4aa6d8", 1, 1); } dusk(s);
+}
+
+const SCENES = [
+  ["The man", "Arms and legs keep their length: an arm points, then the leg on that side takes over from about a quarter to three quarters, and a thin line goes on to the rim.", [
+    ["A. The notebook", "A page of the inventor's: his words in mirror writing (the real text of the drawing), the measures, a wheel, a wing and a screw in the margins.", manNotebook],
+    ["B. The Roman medallion", "Red earth on worn stone, with laurel and toga cloth, numerals and a motto cut around it: “Time devours all things”, “little by little, unnoticed”.", manRoman],
+    ["C. The machine", "He is part of a clockwork: the toothed ring turns, the small wheels with it, and a weight comes down as the time goes.", manMachine]]],
+  ["The moon", "The real ground, with its seas and craters, cut in lines like an old plate. The lit part is what's left.", [
+    ["A. Over the lake", "Clouds cross it, mist on the water. Someone in a boat with a lantern goes from one shore to the other in the time you have.", moonLake],
+    ["B. The eclipse", "The earth's shadow comes over it and it turns copper; stars come out. An old ring of stones, and someone who looks.", moonEclipse],
+    ["C. The old atlas", "A plate from an astronomer's book: the names of the seas, and its phases around it as the hours.", moonAtlas]]],
+  ["The sundial", "The shadow goes round the hours as the sun goes down.", [
+    ["A. On the rock by the sea", "A carved dial on a cliff, a temple on the headland, a ship that sails by.", dialCliff],
+    ["B. In the forum", "In the middle of a Roman square, with its temple, arcades and people.", dialForum],
+    ["C. The obelisk of Augustus", "The emperor's real sundial in Rome: an obelisk threw its shadow on a square with lines and signs of bronze.", dialObelisk]]],
+  ["The tree", "The sun goes over it while it grows, then the stars come out with a faint Milky Way.", [
+    ["A. The coconut palm", "On a beach, with a second one later and coconuts at the end.", treePalm],
+    ["B. The flame tree", "A wide, flat crown that turns red with flowers; a waterfall and a river.", treeFlame],
+    ["C. The banyan", "Roots come down from its branches and become trunks. Orchids and a toucan at the end, and a stone head in the jungle.", treeBanyan]]],
+];
+const main = document.querySelector("main"), t = document.getElementById("t"), play = document.getElementById("play"), views = [], make = (k, s) => Object.assign(document.createElement(k), s && { textContent: s });
+for (const [name, says, all] of SCENES) { const s = make("section"), row = make("div"); row.className = "row"; s.append(make("h2", name), make("p", says), row); for (const [n, w, draw] of all) { const f = make("figure"), c = make("canvas"), cap = make("figcaption"); c.width = c.height = 1000; c.setAttribute("role", "img"); c.setAttribute("aria-label", `${name}, ${n}`); cap.append(make("strong", n), make("span", w)); f.append(c, cap); row.append(f); views.push({ draw, c, x: c.getContext("2d"), seen: false, at: -1 }); } main.append(s); }
+/** Only what is on the screen is drawn; the rest when it comes into sight. */
+function show() { const v = Number(t.value) / 100, left = Math.round((1 - v) * 60); document.getElementById("o").textContent = `${60 - left}m of 1h · ${left}m left`; for (const w of views) if (w.seen && w.at !== v) { w.at = v; g = w.x; g.setTransform(1000 / 700, 0, 0, 1000 / 700, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, 700, 700); w.draw(v); } }
+const watch = new IntersectionObserver((es) => { for (const e of es) views.find((w) => w.c === e.target).seen = e.isIntersecting; show(); }, { rootMargin: "100px" }); views.forEach((w) => watch.observe(w.c));
+let timer = 0; const stop = () => { clearInterval(timer); timer = 0; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); };
+t.addEventListener("input", () => { stop(); show(); });
+play.addEventListener("click", () => { if (timer) return stop(); if (t.value === "100") t.value = "0"; play.textContent = "Stop"; play.setAttribute("aria-pressed", "true"); timer = setInterval(() => { t.value = String(Number(t.value) + 1); show(); if (t.value === "100") stop(); }, 200); });
+show();
+</script>
+</body>
+</html>

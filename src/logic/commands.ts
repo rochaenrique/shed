@@ -435,6 +435,7 @@ export const COMMANDS: Command[] = [
     { id: `timer-more-${m}`, title: `Timer: ${m} minutes more`, group: "Do", keywords: "correct add began earlier shorter pause set right adjust" },
     { id: `timer-less-${m}`, title: `Timer: ${m} minutes less`, group: "Do", keywords: "correct take off began later longer pause set right adjust" },
   ]),
+  ...[5, 10, 15, 30].map((m): Command => ({ id: `timer-ago-${m}`, title: `Timer: I started ${m} minutes ago`, group: "Do", keywords: "began earlier forgot start late correct set right adjust" })),
   { id: "timer-fix-undo", title: "Timer: take back the last correction", group: "Do", keywords: "undo set right adjust" },
   { id: "small-window-usual", title: "Small window: its usual size", group: "Do", keywords: "resize reset smaller larger back desktop", desktop: true },
   // Keyboard shortcuts, found by pressing (keys-view.ts)

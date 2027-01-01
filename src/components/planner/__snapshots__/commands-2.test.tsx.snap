@@ -865,6 +865,19 @@ exports[`what each command does > timer-add-9 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-ago-30 1`] = `
+[
+  "app.selection.tasks: ["proposal"] → ["super"]",
+  "app.selection.block.workId: "proposal" → gone",
+  "app.selection.block.date: "2026-12-09" → gone",
+  "app.selection.block.start: 660 → gone",
+  "app.selection.block.end: 795 → gone",
+  "shows.said: [] → ["Began at 09:35. 0m → 30m: 30m more for Ir al super."]",
+  "app.selection.block: – → null",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"super","name":"Ir al super","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796808901400,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796808901400,"ids":["super"]}],"timer":{"style":"open","names":{"super":"Ir al super"}}}",
+]
+`;
+
 exports[`what each command does > timer-discard 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"stop","at":1796810821800}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"stop","at":1796810821800}],"timer":{"style":"open","names":{}},"logged":{"date":"2026-12-09","block":"s:0011r4k","minutes":0}}",

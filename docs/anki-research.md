@@ -27,6 +27,9 @@ Anki's lead developer, asked about a program that only reads the file: ["You'll 
 - Cards due today, counted in the copy: 17 and 11, the same as Anki's own.
 - Speed: about 10 ms for the small one; for a file of 69 MB with a million reviews, 30 ms to copy and 33 ms to query.
 
+- **On a real collection** (1 Jan 2027, with its owner's permission, on a copy deleted right after, with Anki open): with a few dozen decks, two levels deep, new, due and learning cards were the same as Anki's own in every deck. Copying took 4 ms and reading 18 ms.
+- **What that showed:** Anki's limit of new cards a day lowers the count of new cards in most decks, by more than ten times in all. So shed has to read the decks' limits and say "new today" with them; the cards still to learn before an exam are the count without them. Counts for due reviews were the same with and without the limits.
+
 **Not tried:** a copy taken in the middle of a write (the plan: compare size and time before and after, check, try again); macOS and Linux; Anki before its 18th file version; filtered decks, whose cards say their real deck in another column; whether Windows reports each answer as a change to the file at once.
 
 ## What can be worked out

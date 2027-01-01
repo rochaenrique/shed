@@ -34,6 +34,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   // the timer is for List days
   ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure"].map((id) => [id, { run: ["plan-days-list"] }])),
   ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", "timer-another", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard", "timer-another"].includes(id) ? ["timer-stop"] : [])] }])),
+  ...Object.fromEntries([5, 10, 15, 30].map((m) => [`timer-ago-${m}`, { run: ["plan-days-list"] }])),
   // the timer with a stretch of its own first
   "pomodoro-toggle": { run: ["plan-days-list", "timer-start", "wait"] },
   "pomodoro-counts-on": { run: ["plan-days-list", "pomodoro-counts-off", "timer-start", "wait", "pomodoro-toggle"] },

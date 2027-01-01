@@ -5,7 +5,7 @@ import { bothOn, timeOf, workedMs } from "@/core/timer";
 import { emptyPlan } from "@/core/examples";
 import { setDevice } from "./device";
 import { pomodoroRun, setPomodoroRun } from "./pomodoro";
-import { canUndoFix, fixForm, fixesNow, keepFix, moreOf, openFix, readFix, readMoment, undoFix, type Fixed, type FixKind } from "./timer-fix";
+import { canUndoFix, fixForm, fixesNow, justBegan, keepFix, moreOf, openFix, readFix, readMoment, undoFix, type Fixed, type FixKind } from "./timer-fix";
 import { runTimer, startOn, timerRun, timerView, type TimerCtx } from "./timer";
 
 // The timer set right while it runs. A List day, 10:00.
@@ -190,6 +190,30 @@ describe("with a pomodoro on it", () => {
     at("10:40");
     keep(fix("began", "10:20"));
     expect(timerView(timerRun(), log, Date.now())).toMatchObject({ style: "focus", worked: 20 * MIN });
+  });
+});
+
+describe("I started so long ago, in one press", () => {
+  it("on one that is on, and one Undo takes it back", () => {
+    at("10:01");
+    expect(justBegan(timerRun()!, Date.now())).toBe(true);
+    run("timer-ago-15");
+    expect(minutes()).toEqual({ essay: 15 });
+    expect(said).toMatch(/^Began at 09:46\./);
+    expect(justBegan(timerRun()!, Date.now())).toBe(false);
+    expect(undoFix({ inputs, log })).toBe(true);
+    expect(minutes()).toEqual({ essay: 1 });
+  });
+  it("with no timer on it starts it first; not over time logged already, and then it has just begun", () => {
+    setPomodoroRun(null);
+    run("timer-ago-10");
+    expect(minutes()[Object.keys(minutes())[0]] ?? 10).toBe(10);
+    setPomodoroRun(null);
+    log = [entry({ kind: "checkin", workId: "slides", date: D, block: "s:before", hours: 0.25, outcome: "partial", free: true, from: "09:40" })];
+    startOn(ctx(), ["essay"]);
+    run("timer-ago-30");
+    expect(said).toMatch(/logged already/);
+    expect(minutes().essay ?? 0).toBe(0);
   });
 });
 

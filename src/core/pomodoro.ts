@@ -201,6 +201,21 @@ export interface RunState {
   switches: { index: number; at: number }[];
 }
 
+/** How long until so much more focus is done (ms), with the rests in between; null when the periods there are don't reach. */
+export function untilFocused(s: RunState, focus: number): number | null {
+  if (s.phase === "over") return null;
+  let wait = 0;
+  for (const p of s.periods.slice(s.index)) {
+    const left = p.ms - p.spent;
+    if (p.kind === "focus") {
+      if (focus <= left) return wait + focus;
+      focus -= left;
+    }
+    wait += left;
+  }
+  return null;
+}
+
 /** Where a run is at a time: everything pressed so far, carried on to `now`. */
 export function runState(run: PomodoroRun, now: number): RunState {
   const periods: RunPeriod[] = run.periods.map((p) => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));

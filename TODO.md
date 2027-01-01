@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The timer: how long ago, and when it ends** (DESIGN §8.10; 1 Jan 2027): for two minutes after Start the card asks "Began earlier?", with 5, 10, 15 and 30 minutes ago in one press; then that goes by itself. "Set it right" has the same four beside its field, also for a stop or a break. "Ends at 10:30" is always on the card, and on hover in the small window. Taken: it is the end of this task's time, never the day's; starting is the same one press as before.
 - [ ] **Several rows at once** (DESIGN §8.1, §8.9; 1 Jan 2027): in Events, Markers & changes, Routines and Archived, and in a List day: Shift+click or Shift+arrows (Alt+Shift+arrows while in the search box) pick a run, Ctrl+click or Ctrl+Shift+Space one more, Esc goes back to one. In the lists, Enter shows the fields they share, and while searching "Pick all" takes everything found. In a List day a bar under the list has deadline, length, priority, move, backlog, finish and delete. One Undo for all. Taken: with one row picked nothing looks different; a new search drops what was picked; a Timeline day stays as it was, as Shift draws a time range there.
 - [ ] **Work for an exam** (DESIGN §3.13; 1 Jan 2027): Today says which coming exam has no work, with *Link tasks…* and *Needs none*; the exam's own editor lists its work. You link tasks you have; none is made. Taken: a linked task is due the day before and moves with the exam, **in place of any deadline it had**; a task of the exam's project already due by then counts, so nothing is said; unlinking keeps the date. Settings, "Remind me of exams with no work linked", on by default.
 - [ ] **The first task of a List day, and the selection** (DESIGN §8.9; 1 Jan 2027): the first task has a heading, "First · why", and a little room under it, with no green of its own: a background only ever says how far a task is. The selected row has one thin blue line, in a List day and in a Timeline day, where the block on now keeps a green border and "28m left" but no green background.
@@ -98,21 +99,6 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
-## The timer: how long ago, and when it ends (user, 1 Jan 2027; to interview)
-
-**1. "I started X minutes ago".** The ask: when setting the timer right, say how long ago it began, not only at what time, which is easier.
-- **Today** (checked in the code): it can be typed already, and nothing says so. In "Not the right time?", "I began at" reads `20m`, `20` or `20m ago` as that long ago, besides `9:50` (`readMoment`, `logic/timer-fix.ts`), and shows the result before it is kept; the field only shows "9:50" as its example. The +5m … buttons there also move the start back while there was no pause.
-- **Agreed:** minutes ago should be as easy as the clock time.
-- **Done when:** someone who never saw it finds it without being told: for instance one press on "10m ago", "20m ago", "30m ago", or a number in a field called "minutes ago", with what it comes to ("Began at 09:50. 1h → 1h10") before it is kept.
-- **Questions:** (1) Buttons for 5, 10, 15 and 30 minutes, a field, or both? (recommended: both, in the same row as the time) (2) Also at the moment of starting, as "Start, 10m ago"? (recommended: yes, as a small choice beside Start and a command) (3) The same for "I stopped" and "I had a break"? (recommended: yes) (4) Do you think in minutes ago or in the time it was? Always the same one?
-
-**2. When it will end.** The ask: see "this ends at 10:30" on the timer, perhaps on hover; told, without being too much.
-- **Today** (checked in the code): a pomodoro says "Ends at 10:30", and a block of a Timeline day "until 10:30". The timer of a List day says what is left or worked and never a clock time.
-- **Done when:** with the timer on, the time it ends is one look or one hover away, in its card and in the small window; it moves on while paused, and isn't said for a task with no length.
-- **Questions:** (1) The end of what: this task's time today, or the whole day's hours? (recommended: the one the large number is of) (2) Always there in small letters, or on hover? (recommended: small and always in the card, on hover in the small window) (3) For the other rows too ("this one would be over at 11:45")? (recommended: on hover only) (4) With breaks in a pomodoro counted? (recommended: yes)
-
----
-
 ## Odd minutes, in the whole system (user, 1 Jan 2027; important, to review together)
 
 **The ask:** timed work never ends on a quarter hour: a task is over a few minutes before its time, or after it. Those minutes left or over add up, so always rounding up isn't the best answer. Review how every part of shed treats odd times, as one system.
@@ -180,7 +166,7 @@ Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.1
 **Researched** (1 Jan 2027; [docs/anki-research.md](docs/anki-research.md), with the sources and what was tried): shed can read a **copy of Anki's own file**, with no add-on, Anki open or closed. On a made-up collection the counts were Anki's own and a copy took milliseconds. The Anki-Connect add-on stays in reserve. So the only setup is choosing a deck.
 
 **Would be, to start from:**
-- Desktop only. Nothing leaves the computer and nothing is ever written to Anki.
+- Desktop only. Nothing leaves the computer, and nothing is written to Anki but what 4 below allows.
 - **Writing:** the bar is the cards made since the task began.
 - **Reviewing:** a short task each day; the bar is done out of done + left, and its length is the cards left at the user's own seconds a card.
 - **By itself:** progress and the length of today's reviews. **Asked first:** what changes the days ahead, as what is now and what it would be.
@@ -188,9 +174,16 @@ Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.1
 
 **Devil's advocate:** spaced repetition wants a little every day, whatever the plan says; a task of 3h due on Friday is the wrong shape for it. The better shape may be a daily task whose length follows Anki, with writing as an ordinary task before it. To talk through first.
 
-**Done when:** someone who never set anything up picks a deck and sees its counts; they are Anki's own, open or closed (a test with a made-up collection); reviewing in Anki moves the bar with nothing pressed; a file it can't read is said and changes nothing; and nothing is ever written to Anki.
+**Done when:** someone who never set anything up picks a deck and sees its counts; they are Anki's own, open or closed (a test with a made-up collection); reviewing in Anki moves the bar with nothing pressed; a file it can't read is said and changes nothing; and nothing is written to Anki unless its option is on.
 
-**To decide:** 1. one deck per project, or per task (recommended: per project, a task may choose another). 2. Reviews as one daily task for all decks, or per subject (recommended: per subject while an exam is ahead). 3. Whether time in Anki is logged in shed by itself (recommended: offered, never by itself). 4. Whether the new cards a day are also set in Anki (recommended: no, shed says the number). 5. Whether today's review task may change its length by itself (recommended: yes, today only). 6. Whether it ticks itself when no card is left (recommended: yes, with Undo).
+**Decided (user, 1 Jan 2027):**
+1. **A deck can be put on any task, group or project.** The user's decks nearly follow the tasks: a deck for a class, in it one for each theme; in shed the project, perhaps a group "Exam", the themes, and in each theme a task to write the cards and one to review them. So a part takes the deck of what it is in unless it has its own, a deck counts with its subdecks, and what has several decks under it adds them up with no card counted twice. Offered first: the subdeck whose name is most like the task's.
+2. Reviews as one daily task, or per subject: **not answered yet** (recommended: per subject while an exam is ahead).
+3. Time in Anki is never logged by itself.
+4. The new cards a day are always said; an option, off at first, sets them in Anki too. That is the only thing ever written there, so it can't go through the copy: it needs Anki's own add-on or Anki-Connect, and comes last.
+5. Today's review task may change its length and tick itself, and **the user must see that it happened by itself**: a mark on the row that says what changed and why, and Undo.
+
+**Checked** on a copy of the user's own collection, with permission (1 Jan 2027): every deck's counts are Anki's own. New cards have to be counted with Anki's daily limit (docs/anki-research.md).
 
 ---
 
@@ -266,7 +259,14 @@ It can be opened at any time, for tomorrow too.
 
 **Today:** most of the numbers exist (Review's summary, Catch up, free time and "What if I take it off?", in `core/insights.ts` and `core/free-time.ts`). Nothing knows that it is the first time the app opens in a day.
 
-**Questions** (1 Jan 2027, asked): (1) Does it open by itself or is it a line to press? (recommended: one line at the top of Today, gone once opened or closed) (2) When does a day start? (recommended: the first time you open shed after 05:00) (3) What is in it? (recommended: four things only: the hours and first tasks, whether the day can be taken off, what was left from yesterday, and the next deadline or exam) (4) Is it part of Review? (recommended: yes, Review's summary for a day to come, so nothing is said in two places) (5) The week and the month? (recommended: the same line on Monday and on the 1st, after the day's has been used)
+**Decided (user, 1 Jan 2027):**
+1. One line at the top of Today, gone once it is opened or closed.
+2. A new day starts the first time shed is opened after 04:00; a setting changes the hour.
+3. In it, to adjust after using it: the hours and the first tasks; whether the day can be taken off; what was left from yesterday; the next deadline or exam.
+4. It is part of Review, which is arranged again first: **a few clearly separate parts with their sections inside**, so that it isn't one long page.
+5. The week has one too. The month doesn't for now.
+
+**Next:** a proposal for Review's parts, as two sketches to choose from, before any code.
 
 ---
 
@@ -299,7 +299,7 @@ It can be opened at any time, for tomorrow too.
 - In Focus it is a big backdrop, part of the app, that gets out of the way of what you use, with a way to turn it off; not in Today (user, 27 Dec 2026).
 - The camera drifts slowly by itself. Looking around always works, walking is behind a button.
 
-**Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The clocks and the tree, one scene each, to pick a look from (1 Jan 2027): [clocks-and-tree.html](docs/sketches/clocks-and-tree.html). The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
+**Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The clocks and the tree, one scene each, to pick a look from (1 Jan 2027): [clocks-and-tree.html](docs/sketches/clocks-and-tree.html). Three proposals for each, after the user's answers (1 Jan 2027): [clocks-and-tree-proposals.html](docs/sketches/clocks-and-tree-proposals.html). The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
 
 **Left, in the order proposed:**
 1. **The tree and the clock**, one scene each in this look first. To decide: whether the tree is a project's, like the car, or the day's (proposed: a project can have it instead of the car, and the day's comes after).
@@ -307,7 +307,7 @@ It can be opened at any time, for tomorrow too.
    - **The Vitruvian man:** Leonardo's drawing of a man in a circle, as an old, more realistic ink drawing in the car's hand-drawn style. His arms are the clock's hands, or the whole man turns.
    - **A moon clock:** the moon tells the time, or how much of it is left. A real moon dial only fits the moon's phase, so it would be adjusted to the time.
    - **A sundial** with a sunset behind it: still a drawing, so it fits the app, but closer to real and less technical. You can move the camera around it and see the light and the shadow change.
-   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera; the next step waits for the user to pick.
+   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera. **What the user said** (1 Jan 2027): all of them are liked, and they look like the car's artist, but each needs more of its own personality. *The man:* long arms look wrong, so a leg takes over when an arm can't reach, even pointing up; more old, Roman, an inventor's. *The moon:* more mysterious and more real, still drawn. *The sundial:* a richer scene (a rock, a town square) and a detailed dial with writing from the time. *The tree:* a tropical one, richer ground, the sun going by, stars and a hardly visible Milky Way. Three proposals of each are drawn; the next step waits for the user to pick.
 2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
 3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
 4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.

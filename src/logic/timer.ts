@@ -18,7 +18,7 @@ import type { CheckingIn } from "./today-checkins";
 import { occurrenceOn } from "./today-rows";
 import { pomodoroRhythm } from "./rhythm";
 import { pomodoroCounts, timerOnTimeline } from "./switches";
-import { FIXES, fixesNow, keepFix, moreOf, openFix, undoFix } from "./timer-fix";
+import { FIXES, fixesNow, keepFix, moreOf, openFix, readFix, undoFix } from "./timer-fix";
 
 /**
  * The timer's commands (docs/list-days-plan.md §4; core/timer.ts): start, switch, several at once, finish, stop, and what is
@@ -243,6 +243,17 @@ export function runTimer(id: string, c: TimerCtx) {
     const first = rows()[0];
     const on = open(c.target) ? c.target! : (first?.workId ?? null);
     return void startOn(c, on ? [on] : []);
+  }
+  // it began so long ago: one that is on, else it is started first, as Start does
+  const ago = /^timer-ago-(\d+)$/.exec(id);
+  if (ago) {
+    if (state !== "going") runTimer("timer-start", c);
+    const on = timerRun();
+    if (!on || timerState(on, c.log, now) !== "going") return;
+    const f = readFix(on, c.log, "began", [`${ago[1]}m`], now);
+    if (typeof f === "string") return c.say?.(f);
+    keepFix(f, { inputs: c.inputs, log: c.log, now });
+    return c.say?.(f.says);
   }
   if (id === "timer-unsure") return void startOn(c, []);
   if (id === "timer-timeline-on" || id === "timer-timeline-off") return timerOnTimeline.set(id === "timer-timeline-on");
