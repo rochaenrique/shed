@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import type { Marker, PlanInput } from "@/core/schema";
 import { ProjectSelect } from "./project-select";
 import { fillsDay } from "@/logic/typed-fields";
+import { ExamWork } from "./exam-work";
 import { DateField } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
@@ -84,6 +85,7 @@ export function MarkerEditor({ m, inputs, update }: { m: Marker; inputs: PlanInp
           days before
         </label>
       </div>
+      <ExamWork inputs={inputs} update={update} kind="marker" id={m.id} />
     </div>
   );
 }

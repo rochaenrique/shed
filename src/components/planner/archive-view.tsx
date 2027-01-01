@@ -28,8 +28,8 @@ export function ArchiveView({ inputs, log, update, request, onRequestDone, onUnd
         title: x.name,
         dot: x.color,
         meta: x.meta,
-        actions: [{ label: "Restore", run: () => update(restoreArchived(x.id, today)) }],
-        remove: () => update(deleteArchived(x.id)),
+        actions: [{ label: "Restore", change: restoreArchived(x.id, today) }],
+        remove: deleteArchived(x.id),
         editor: () => (
           <div className="flex flex-col gap-1 text-xs">
             <p className="text-muted-foreground">
@@ -51,7 +51,7 @@ export function ArchiveView({ inputs, log, update, request, onRequestDone, onUnd
       empty: list.empty,
     },
   ];
-  return <ListerView inputs={inputs} owner="archived-list" label="Archived" placeholder="a task, a project, or something that was in it" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />;
+  return <ListerView inputs={inputs} update={update} owner="archived-list" label="Archived" placeholder="a task, a project, or something that was in it" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />;
 }
 
 /** Settings: after how many days finished work is archived. */

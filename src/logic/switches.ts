@@ -95,6 +95,8 @@ export const progressInPomodoro = createSwitch("shed.progressInPomodoro", true);
 export const movesOnLog = createSwitch("shed.progressOnLog", true);
 /** With it on: what is logged with no picture in sight plays in one in the corner, which goes by itself. */
 export const progressInCorner = createSwitch("shed.progressInCorner", true);
+/** "Remind me of exams with no work linked" (Today; Settings and the palette; user, 1 Jan 2027): logic/exam-work.ts. */
+export const remindExamWork = createSwitch("shed.remindExamWork", true);
 /**
  * The desktop app (Desktop settings, and the palette). A notification when a task's time for the day, a block or a List
  * day's hours are over (now-on.ts); and the small window with what is on now, over the other windows.

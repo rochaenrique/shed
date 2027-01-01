@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
+import { ExamWork } from "./exam-work";
 import { DateField, DurationField, FlexField, NativeSelect } from "./fields";
 import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
@@ -303,6 +304,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         />
       </div>}
       <GeneratesList e={e} update={update} />
+      <ExamWork inputs={inputs} update={update} kind="event" id={e.id} />
     </div>
   );
 }

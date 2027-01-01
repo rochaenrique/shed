@@ -73,6 +73,7 @@ import { ArchiveView } from "./archive-view";
 import type { PlanInput } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
+import { ExamWorkDialog } from "./exam-work";
 import { SplitStepsDialog } from "./steps-split";
 import { MoveNote, useEdits } from "./move-note";
 import { askDates } from "./date-nav";
@@ -833,6 +834,7 @@ export function Planner() {
         onDismissTutorialPrompt={dismissPrompt}
         syncButton={<SyncButton status={sync.status} onClick={() => setSyncOpen(true)} />}
       /></Zone>
+      {inputs && <ExamWorkDialog inputs={inputs} sched={sched} log={log} update={update} />}
       {inputs && <SplitStepsDialog inputs={inputs} log={log} update={update} record={record} />}
       <SyncDialog open={syncOpen} onOpenChange={setSyncOpen} sync={sync} planName={inputs.name} />
       <Zone id="SyncBar"><SyncBar tree={tree} act={act} /></Zone>

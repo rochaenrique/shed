@@ -131,6 +131,12 @@ export function onWholePlan<F extends (d: PlanInput) => PlanInput | void>(edit: 
   return edit;
 }
 
+/** Several edits as one: on the whole plan when one of them is. */
+export function editsTogether(edits: ((d: PlanInput) => PlanInput | void)[]): (d: PlanInput) => PlanInput | void {
+  const all = (d: PlanInput) => edits.reduce<PlanInput>((x, edit) => edit(x) ?? x, d);
+  return edits.some((e) => whole.has(e)) ? onWholePlan(all) : all;
+}
+
 /** An edit made on the plan as it's shown, put back into the whole plan: archived work, its places and its links stay. */
 export function editLive<T extends PlanInput>(ids: ReadonlySet<string>, edit: (d: T) => T | void): (d: T) => T | void {
   if (!ids.size || whole.has(edit as never)) return edit;

@@ -47,7 +47,8 @@ import type { RecordLog, Update } from "./session";
 import { askSetting, setting } from "./settings";
 import { undoFix } from "./timer-fix";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, numberDay, numberLeft, smallWindow, smallWindowSee, tellWhenOver } from "./switches";
+import { runExamCommand } from "./exam-work";
+import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, remindExamWork, SEE, numberDay, numberLeft, smallWindow, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { REVIEW_SECTIONS, type ReviewSection } from "./review-sections";
@@ -289,6 +290,8 @@ const settings: Record<string, Run> = {
   "timer-number-next": (r) => turnNumber(r.inputs && nowOn({ ...r, inputs: r.inputs }, pomodoroRun(), Date.now())),
   ...each(["small-window-clearer", "small-window-solid"], (_, id) => smallWindowSee.set(smallWindowSee.get() + (id === "small-window-clearer" ? 2 : -2) * SEE.step)),
   ...each(["notify-over-on", "notify-over-off"], (_, id) => tellWhenOver.set(id === "notify-over-on")),
+  ...each(["exam-link", "exam-none"], (r, id) => runExamCommand(id, { inputs: r.inputs, update: r.update, say: r.blockTime.say }, todayISO())),
+  ...each(["exam-work-on", "exam-work-off"], (_, id) => remindExamWork.set(id === "exam-work-on")),
   ...each(["reminders-completed-on", "reminders-completed-off"], (_, id) => completedReminders.set(id === "reminders-completed-on")),
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([place, { shows: s }]) => [`animation-${place}-on`, `animation-${place}-off`].map((id) => [id, () => s.set(id.endsWith("-on"))]))),
   ...each(["animation-moves-log", "animation-moves-live"], (_, id) => setMoves(id === "animation-moves-log")),
@@ -339,7 +342,7 @@ const lists: Record<string, Run> = {
   ...each(Object.keys(LIST_COMMANDS), ({ screen }, id) => screen.askView(...LIST_COMMANDS[id])),
   // a row that isn't on screen isn't restored: the view opens first
   "archive-restore": ({ screen }) => screen.askView("archived", shows("archived") ? "show" : "focus"),
-  ...each(["list-edit", "list-delete", "list-text", "list-show"], ({ screen }, id) => {
+  ...each(["list-edit", "list-delete", "list-text", "list-show", "list-pick-all"], ({ screen }, id) => {
     // the list in the focused panel, else one that shows
     const view = showing().find((v) => LIST_VIEWS.includes(v));
     if (view && !(view === "archived" && id === "list-show")) screen.askView(view, rest(id, "list-"));

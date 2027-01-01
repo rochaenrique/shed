@@ -206,3 +206,76 @@ describe("Plan text", () => {
     expect(current().markers[0].title).toBe("Results");
   });
 });
+
+describe("several rows picked", () => {
+  const row = (name: string) => screen.getAllByRole("option").find((o) => o.textContent!.includes(name))!;
+  const marked = () => screen.getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").length;
+  const details = (list = "Events") => within(screen.getByRole("complementary", { name: `${list}: details` }));
+
+  it("Shift+arrows a run, and a category typed goes to all of them; the others keep theirs", () => {
+    render(<Harness view="events" />);
+    fireEvent.keyDown(box(), { key: "ArrowDown", shiftKey: true });
+    expect(marked()).toBe(2);
+    const field = details().getByLabelText("Category") as HTMLInputElement;
+    expect(field.value).toBe("");
+    expect(field.placeholder).toBe("different");
+    // looked at and left: nothing changes
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    expect(current().events.map((e) => e.category)).toEqual(["class", "meal", "exam"]);
+    fireEvent.change(field, { target: { value: "day" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(current().events.map((e) => e.category)).toEqual(["day", "day", "exam"]);
+    // still picked; Esc leaves one
+    expect(marked()).toBe(2);
+    fireEvent.keyDown(box(), { key: "Escape" });
+    expect(marked()).toBe(1);
+    expect(screen.queryByRole("complementary", { name: "Events: details" })).toBeNull();
+  });
+
+  it("Ctrl+click one more; Delete takes them all, as one change", () => {
+    render(<Harness view="events" />);
+    fireEvent.click(row("SO final"), { ctrlKey: true });
+    expect(marked()).toBe(2);
+    fireEvent.keyDown(box(), { key: "Delete" });
+    expect(current().events.map((e) => e.id)).toEqual(["lab"]);
+    expect(screen.getByRole("status").textContent).toContain("Deleted 2 items");
+  });
+
+  it("a plain click or a move is one row again, and a new search drops what was picked", () => {
+    render(<Harness view="events" />);
+    fireEvent.click(row("SO final"), { shiftKey: true });
+    expect(marked()).toBe(3);
+    fireEvent.click(row("Lab"));
+    expect(marked()).toBe(1);
+    expect(details().getByLabelText("Title")).toBeTruthy();
+    fireEvent.keyDown(box(), { key: "ArrowDown", shiftKey: true });
+    expect(marked()).toBe(2);
+    fireEvent.change(box(), { target: { value: "l" } });
+    expect(marked()).toBe(1);
+  });
+
+  it("all that a search found", () => {
+    render(<Harness view="events" />);
+    expect(screen.queryByRole("button", { name: /^Pick all/ })).toBeNull();
+    fireEvent.change(box(), { target: { value: "l" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pick all 3" }));
+    fireEvent.click(details().getByRole("button", { name: "Delete 3" }));
+    expect(current().events).toEqual([]);
+  });
+
+  it("of two kinds: what both have, else only deleting; Default isn't deleted with the rest", () => {
+    const { unmount } = render(<Harness view="markers" />);
+    fireEvent.click(row("Carnival"), { ctrlKey: true });
+    expect(details("Markers and changes").queryByLabelText("Kind")).toBeNull();
+    expect(details("Markers and changes").getByRole("button", { name: "Delete 2" })).toBeTruthy();
+    unmount();
+    resetSelectionSlot();
+    render(<Harness view="routines" request={{ id: "pick-all", n: 1 }} />);
+    return wait().then(() => {
+      fireEvent.click(details("Routines").getByRole("button", { name: "Delete 2" }));
+      expect(current().routines ?? []).toEqual([]);
+      expect(options()).toEqual(["Default"]);
+    });
+  });
+});

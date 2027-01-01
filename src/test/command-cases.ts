@@ -25,7 +25,7 @@ const PAST = /undo|redo|branch|version|history/;
 
 /** What comes first, where the command has nothing to do from the usual start: a task to pick, commands to run (`task:x` picks one between them, `wait` lets two minutes pass), what the device remembers. */
 const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<string, string> }> = {
-  ...Object.fromEntries(["list-edit", "list-delete", "list-show", "list-text"].map((id) => [id, { run: ["open-events"] }])),
+  ...Object.fromEntries(["list-edit", "list-delete", "list-show", "list-text", "list-pick-all"].map((id) => [id, { run: ["open-events"] }])),
   // the list's own commands: every day a List day
   ...Object.fromEntries(["day-timeline", "plan-days-timeline", "day-did", "day-finish", "day-up", "day-down"].map((id) => [id, { run: ["plan-days-list"] }])),
   "day-usual": { run: ["plan-days-list", "day-timeline"] },
@@ -59,6 +59,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "small-window-on": { run: ["small-window-off"] },
   "small-window-left": { run: ["small-window-worked"] },
   "timer-number-task": { run: ["timer-number-day"] },
+  "exam-work-on": { run: ["exam-work-off"] },
   "notify-over-on": { run: ["notify-over-off"] },
   "marks-follow-off": { run: ["marks-follow-on"] },
   "marks-off": { run: ["marks-task"] },

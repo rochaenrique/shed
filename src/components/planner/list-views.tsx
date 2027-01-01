@@ -50,7 +50,8 @@ export function EventsView({
       return {
         ...line(r),
         editor: () => <EventRow e={e} inputs={inputs} update={update} />,
-        remove: () => update((d) => removeEvent(d, e.id)),
+        remove: (d) => removeEvent(d, e.id),
+        many: { kind: "event", id: e.id },
         actions: [
           { label: "Show on the calendar", run: () => onShow(e.id, e.date ?? null) },
           { label: "Find its dates…", run: () => onBrowse(e.title) },
@@ -76,7 +77,7 @@ export function EventsView({
   };
   return (
     <div data-tour="events" data-jump="events">
-      <ListerView inputs={inputs} owner="events-list" label="Events" placeholder="title, category, #project, or “exams in january”" sections={sections} text={<EventsText inputs={inputs} update={update} />} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />
+      <ListerView inputs={inputs} update={update} owner="events-list" label="Events" placeholder="title, category, #project, or “exams in january”" sections={sections} text={<EventsText inputs={inputs} update={update} />} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />
     </div>
   );
 }
@@ -91,7 +92,8 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       return {
         ...line(r),
         editor: () => <MarkerEditor m={m} inputs={inputs} update={update} />,
-        remove: () => update((d) => removeMarker(d, m.id)),
+        remove: (d) => removeMarker(d, m.id),
+        many: { kind: "marker", id: m.id },
         actions: show(m.date),
       };
     });
@@ -101,14 +103,15 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
         return {
           ...line(row),
           editor: () => <TaskReminderEditor r={r} inputs={inputs} update={update} />,
-          remove: () => update((d) => remindBefore(d, r.on, [])),
+          remove: (d) => remindBefore(d, r.on, []),
+          many: { kind: "reminder", id: r.id },
         };
       }
       const w = row.item.weekly;
       return {
         ...line(row),
         editor: () => <ReminderRow w={w} update={update} className="rounded-md border border-border/60 p-2" />,
-        remove: () => update((d) => removeTasks(d, [w.id])),
+        remove: (d) => removeTasks(d, [w.id]),
       };
     });
     const oneOff = changeRows(q, inputs).map((r): ListRow => {
@@ -116,7 +119,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       return {
         ...line(r),
         editor: () => <ChangeRow c={c} inputs={inputs} update={update} />,
-        remove: () => update((d) => removeChange(d, c.id)),
+        remove: (d) => removeChange(d, c.id),
         actions: show(c.date),
       };
     });
@@ -125,7 +128,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       return {
         ...line(r),
         editor: () => <HolidayRow h={h} categories={categories} update={update} />,
-        remove: () => update((d) => removeHoliday(d, h.id)),
+        remove: (d) => removeHoliday(d, h.id),
         actions: show(h.from),
       };
     });
@@ -134,7 +137,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       return {
         ...line(r),
         editor: () => <ExceptionRow ex={ex} update={update} />,
-        remove: () => update((d) => removeKnownChange(d, ex.id)),
+        remove: (d) => removeKnownChange(d, ex.id),
         actions: show(ex.from),
       };
     });
@@ -199,6 +202,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       <div data-jump="known-changes">
         <ListerView
           inputs={inputs}
+          update={update}
           owner="markers-list"
           label="Markers and changes"
           placeholder="title, kind, project or date"
@@ -241,7 +245,7 @@ export function RoutinesView({
         ...line(row),
         editor: () =>
           r.isDefault ? <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} /> : <RoutineSettings key={r.id} inputs={inputs} id={r.id} update={update} onDeleted={() => {}} />,
-        ...(!r.isDefault && { remove: () => update((d) => deleteRoutine(d, r.id)) }),
+        ...(!r.isDefault && { remove: (d: PlanInput) => deleteRoutine(d, r.id) }),
         actions: [{ label: "Open its week", run: () => onOpenWeek(r.id) }],
       };
     });
@@ -250,7 +254,8 @@ export function RoutinesView({
       return {
         ...line(r),
         editor: () => <RangeEditor key={g.id} range={g} update={update} />,
-        remove: () => update((d) => removeRange(d, g.id)),
+        remove: (d) => removeRange(d, g.id),
+        many: { kind: "range", id: g.id },
         actions: [{ label: "Show on the calendar", run: () => onShowDay(g.from) }],
       };
     });
@@ -259,7 +264,7 @@ export function RoutinesView({
       return {
         ...line(r),
         editor: () => <CycleCard key={c.ids.join()} c={c} update={update} onOpen={onOpenEvent} />,
-        remove: () => update((d) => removeCycle(d, c.ids)),
+        remove: (d) => removeCycle(d, c.ids),
       };
     });
     return [
@@ -311,7 +316,7 @@ export function RoutinesView({
     ];
   };
   return (
-    <ListerView inputs={inputs} owner="routines-list" label="Routines" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
+    <ListerView inputs={inputs} update={update} owner="routines-list" label="Routines" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
       <div className="border-t border-border/60 pt-4">
         <AvailabilityPanel inputs={inputs} update={update} parts={ROUTINE_TEXT} weekTextOnly />
       </div>

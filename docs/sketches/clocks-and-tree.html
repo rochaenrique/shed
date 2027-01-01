@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Clocks and a tree: first scenes</title>
+<style>
+  :root { color-scheme: dark; } * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 1400px; background: #0c1013; color: #d8dee2; font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; }
+  h2 { font-size: 16px; margin: 8px 0 2px; } p { margin: 0; max-width: 64ch; color: #9aa5ac; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #0c1013; }
+  input[type=range] { flex: 1; min-width: 200px; accent-color: #e0a02f; } output { min-width: 15ch; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: #1a2126; border: 1px solid #38434a; border-radius: 8px; padding: 6px 12px; } button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="bar"><label for="t">Worked</label><input id="t" type="range" min="0" max="100" value="35" /><output id="o" for="t"></output><button type="button" id="play" aria-pressed="false">Play</button></div>
+<main></main>
+<script>
+// Still scenes to pick a look from (TODO, "Progress animations"): light pencil on dark paper, drawn in code, no library.
+const TAU = Math.PI * 2, mix = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+// a dice that falls the same way for the same seed: a line stays where it was drawn while the slider moves
+let dice = 1; const seed = (n) => { dice = (n * 2654435761) >>> 0 || 1; };
+const rnd = () => { dice = (dice + 0x6d2b79f5) >>> 0; let x = Math.imul(dice ^ (dice >>> 15), 1 | dice); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+const off = (n) => (rnd() - 0.5) * 2 * n;
+let g;
+const PENCIL = "#e9e4d6", GOLD = "#e7b35a", SKY = "#8fb8d8", GREEN = "#9cc48a", CLAY = "#d98e5f";
+
+// ---- a curve through points, and the strokes a hand makes of it
+function thru(p, closed = false) {
+  const n = p.length, out = [], m = closed ? n : n - 1, at = (i) => closed ? p[(i + n) % n] : p[clamp(i, 0, n - 1)];
+  for (let i = 0; i < m; i++) { const [z, a, b, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)], c = Math.max(4, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
+    for (let j = 0; j < c; j++) { const u = j / c, u2 = u * u, u3 = u2 * u, h = (k) => 0.5 * (2 * a[k] + (b[k] - z[k]) * u + (2 * z[k] - 5 * a[k] + 4 * b[k] - e[k]) * u2 + (3 * a[k] - z[k] - 3 * b[k] + e[k]) * u3); out.push([h(0), h(1)]); } }
+  out.push(closed ? out[0] : p[n - 1]); return out;
+}
+const ring = (x, y, r, a = 0, b = TAU, ry = r) => { const n = Math.max(8, Math.ceil(Math.abs(b - a) * r / 6)); return Array.from({ length: n + 1 }, (_, i) => { const q = mix(a, b, i / n); return [x + Math.cos(q) * r, y + Math.sin(q) * ry]; }); };
+function line(p, w = 1.4, c = PENCIL, a = 0.85, passes = 2) {
+  g.strokeStyle = c; g.lineCap = g.lineJoin = "round";
+  for (let k = 0; k < passes; k++) { const dx = off(0.9), dy = off(0.9), f = rnd() * 9;
+    for (let i = 1; i < p.length; i += 3) { g.beginPath(); const e = Math.min(p.length - 1, i + 3); for (let j = i - 1; j <= e; j++) { const n = Math.sin(j * 0.31 + f) * 0.7, x = p[j][0] + dx + n, y = p[j][1] + dy + Math.cos(j * 0.23 + f) * 0.7; j === i - 1 ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.lineWidth = w * (0.7 + rnd() * 0.5) * (k ? 0.6 : 1); g.globalAlpha = a * (0.65 + rnd() * 0.35) * (k ? 0.55 : 1); g.stroke(); } }
+  g.globalAlpha = 1;
+}
+const path = (p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+const fill = (p, c, a = 1) => { path(p); g.globalAlpha = a; g.fillStyle = c; g.fill(); g.globalAlpha = 1; };
+/** Shading: parallel pencil strokes inside a shape. */
+function hatch(p, { ang = 0.9, gap = 7, c = PENCIL, a = 0.3, w = 1 } = {}) {
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.hypot(Math.max(...xs) - cx, Math.max(...ys) - cy) + 4;
+  g.save(); path(p); g.clip(); g.strokeStyle = c; const [s, k] = [Math.sin(ang), Math.cos(ang)];
+  for (let d = -R; d < R; d += gap * (0.75 + rnd() * 0.5)) { g.beginPath(); g.moveTo(cx + k * -R - s * d, cy + s * -R + k * d + off(2)); g.lineTo(cx + k * R - s * d, cy + s * R + k * d + off(2)); g.lineWidth = w * (0.6 + rnd() * 0.7); g.globalAlpha = a * (0.5 + rnd() * 0.7); g.stroke(); }
+  g.restore(); g.globalAlpha = 1;
+}
+const text = (s, x, y, size = 15, a = 0.7, c = PENCIL) => { g.fillStyle = c; g.globalAlpha = a; g.font = `italic ${size}px Georgia, serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, x, y); g.globalAlpha = 1; };
+function paper(tint = "#161b1f") { g.fillStyle = tint; g.fillRect(0, 0, 700, 700); seed(7); for (let i = 0; i < 2600; i++) { g.globalAlpha = rnd() * 0.06; g.fillStyle = rnd() < 0.5 ? "#fff" : "#000"; g.fillRect(rnd() * 700, rnd() * 700, 1 + rnd() * 1.6, 1 + rnd() * 1.6); } g.globalAlpha = 1; }
+/** A limb: a skeleton of points with a width at each, as an outline. */
+function limb(pts, w) {
+  const mid = thru(pts), n = mid.length, L = [], R = [];
+  mid.forEach(([x, y], i) => { const a = mid[Math.max(0, i - 1)], b = mid[Math.min(n - 1, i + 1)], m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = i / (n - 1) * (w.length - 1), k = Math.min(w.length - 2, Math.floor(t)), e = t - k, r = mix(w[k], w[k + 1], e * e * (3 - 2 * e)); L.push([x - (b[1] - a[1]) / m * r, y + (b[0] - a[0]) / m * r]); R.push([x + (b[1] - a[1]) / m * r, y - (b[0] - a[0]) / m * r]); });
+  return [...L, ...R.reverse()];
+}
+
+// ---- 1. the Vitruvian man: one arm stays at twelve, the other goes round; between them, what is left
+function man(t) {
+  paper("#1b1814"); const C = [350, 352], R = 268, INK = "#e6cfa4", to = (q, r) => [C[0] + Math.sin(q) * r, C[1] - Math.cos(q) * r];
+  seed(11); const now = t * TAU;
+  // left of the circle: what is still to go
+  if (t < 1) { const w = [C, ...ring(C[0], C[1], R, now - TAU / 4, TAU - TAU / 4), C]; fill(w, GOLD, 0.07); hatch(w, { ang: 0.8, gap: 11, c: GOLD, a: 0.28 }); }
+  line([[96, 128], [604, 126], [606, 634], [95, 636], [96, 128]].flatMap((p, i, l) => i ? Array.from({ length: 50 }, (_, j) => [mix(l[i - 1][0], p[0], j / 49), mix(l[i - 1][1], p[1], j / 49)]) : []), 1.1, INK, 0.5);
+  line(ring(C[0], C[1], R), 1.7, INK, 0.9); line(ring(C[0], C[1], R + 8), 0.8, INK, 0.4, 1);
+  for (let i = 0; i < 60; i++) line([to(i / 60 * TAU, R + 8), to(i / 60 * TAU, R + (i % 5 ? 14 : 24))], i % 5 ? 0.8 : 1.6, INK, 0.7, 1);
+  const skin = (p, sh = 0.34) => { fill(p, "#2a241b"); hatch(p, { ang: 0.95, gap: 5, c: INK, a: sh * 0.6 }); line([...p, p[0]], 1.5, INK, 0.95); };
+  // the legs apart, behind, fainter: as in the drawing
+  for (const s of [-1, 1]) { g.save(); g.globalAlpha = 1; const p = limb([[350 + s * 22, 398], [350 + s * 66, 470], [350 + s * 108, 540], [350 + s * 136, 584]], [25, 21, 13, 17, 8]); fill(p, "#211c15"); line([...p, p[0]], 1, INK, 0.5, 1); const f = thru([[350 + s * 130, 582], [350 + s * 152, 578], [350 + s * 172, 588], [350 + s * 148, 598]], true); line(f, 1, INK, 0.5, 1); g.restore(); }
+  for (const s of [-1, 1]) { skin(limb([[350 + s * 20, 396], [350 + s * 23, 462], [350 + s * 19, 520], [350 + s * 17, 604]], [27, 24, 15, 20, 9])); line(thru([[350 + s * 12, 514], [350 + s * 20, 522], [350 + s * 28, 514]]), 1, INK, 0.7, 1); skin(thru([[350 + s * 9, 600], [350 + s * 25, 600], [350 + s * 42, 614], [350 + s * 26, 620], [350 + s * 8, 618]], true)); }
+  const body = thru([[300, 247], [326, 233], [350, 229], [374, 233], [400, 247], [401, 284], [391, 326], [387, 362], [389, 398], [372, 418], [350, 424], [328, 418], [311, 398], [313, 362], [309, 326], [299, 284]], true); skin(body, 0.4);
+  // chest, ribs, belly
+  for (const s of [-1, 1]) { line(thru([[350, 282], [350 + s * 20, 290], [350 + s * 38, 278], [350 + s * 42, 262]]), 1.1, INK, 0.75, 1); for (const y of [300, 313, 326]) line(thru([[350 + s * 34, y], [350 + s * 24, y + 5], [350 + s * 15, y + 3]]), 0.9, INK, 0.45, 1); line(thru([[350 + s * 34, 388], [350 + s * 20, 406], [350 + s * 6, 418]]), 1, INK, 0.65, 1); line(thru([[350 + s * 6, 240], [350 + s * 24, 243], [350 + s * 38, 248]]), 1, INK, 0.6, 1); }
+  line(thru([[350, 262], [351, 310], [350, 362]]), 0.9, INK, 0.5, 1); line(ring(350, 366, 2.5), 1, INK, 0.8, 1); for (const y of [318, 338]) line(thru([[336, y], [350, y + 3], [364, y]]), 0.8, INK, 0.4, 1);
+  // the hands: from each shoulder to the circle, open where they join the body; the one at twelve is always the other arm
+  const arm = (q, side, strong) => { const sh = [350 + side * 37, 257], end = to(q, R - 4), m = Math.hypot(end[0] - sh[0], end[1] - sh[1]), d = [(end[0] - sh[0]) / m, (end[1] - sh[1]) / m], bow = side * 26 * Math.max(0, Math.cos(q)), at = (k, o = 0) => { const b = o + bow * Math.sin(Math.PI * Math.min(1, k * 1.05)); return [mix(sh[0], end[0], k) - d[1] * b, mix(sh[1], end[1], k) + d[0] * b]; };
+    const p = limb([sh, at(0.14), at(0.32, 2), at(0.5, -1), at(0.66), at(0.84)], [17, 18, 15, 11, 12, 6]); fill(p, "#2a241b"); hatch(p, { ang: 0.95, gap: 5, c: INK, a: strong ? 0.32 : 0.2 }); line(p, 1.5, INK, 0.95);
+    skin(limb([at(0.82), at(0.9)], [6, 9, 8])); for (const [o, l] of [[-7, 0.95], [-3, 0.985], [1, 1], [5, 0.98]]) line([at(0.89, o * 0.8), at(l, o)], 2.6, INK, 0.9, 1); line([at(0.85, 7 * side), at(0.92, 14 * side)], 2.8, INK, 0.9, 1); };
+  const on = t < 0.5 ? 1 : -1; arm(0, -on, false); arm(now, on, true);
+  skin(limb([[350, 238], [350, 216]], [15, 13, 12])); const face = thru([[350, 152], [370, 160], [376, 184], [368, 208], [350, 222], [332, 208], [324, 184], [330, 160]], true);
+  // hair first, in locks
+  for (let i = 0; i < 46; i++) { const s = i % 2 ? 1 : -1, k = rnd(); line(thru([[350 + s * (3 + k * 12), 149 + k * 5], [350 + s * (24 + k * 9), 158 + k * 12], [350 + s * (31 + off(4)), 186 + k * 10], [350 + s * (28 + k * 13), 208 + k * 18]]), 1.1, INK, 0.55, 1); }
+  skin(face, 0.28); for (const s of [-1, 1]) { line(thru([[350 + s * 5, 180], [350 + s * 11, 177], [350 + s * 18, 181]]), 1.5, INK, 0.9, 1); line(thru([[350 + s * 7, 186], [350 + s * 12, 183], [350 + s * 17, 186], [350 + s * 12, 188], [350 + s * 7, 186]]), 1, INK, 0.9, 1); line(ring(350 + s * 12, 186, 1.2), 1.4, INK, 1, 1); }
+  line(thru([[351, 182], [347, 197], [351, 200], [355, 198]]), 1, INK, 0.8, 1); line(thru([[341, 207], [346, 208], [350, 209], [354, 208], [359, 207]]), 1.2, INK, 0.9, 1);
+  // notes of his, that can't be read
+  for (const y of [34, 48, 62]) { let x = 120 + rnd() * 12; while (x < 575) { const l = 8 + rnd() * 26; line(thru([[x, y], [x + l * 0.3, y - 3 + off(3)], [x + l * 0.6, y + 3 + off(2)], [x + l, y]]), 0.8, INK, 0.38, 1); x += l + 6; } }
+}
+
+// ---- 2. the moon: what is lit is what is left; a ring of stars for the minutes
+function moon(t) {
+  paper("#10151d"); seed(3); const C = [350, 350], R = 196, left = 1 - t;
+  for (let i = 0; i < 90; i++) { const x = rnd() * 700, y = rnd() * 700, s = rnd() * 1.5 + 0.4; if (Math.hypot(x - 350, y - 350) > 300 || rnd() < 0.2) { g.globalAlpha = 0.25 + rnd() * 0.5; g.fillStyle = "#dfe9f5"; g.beginPath(); g.arc(x, y, s, 0, TAU); g.fill(); } } g.globalAlpha = 1;
+  const glow = g.createRadialGradient(350, 350, R * 0.9, 350, 350, 345); glow.addColorStop(0, `rgba(190,210,235,${0.2 * left})`); glow.addColorStop(1, "rgba(190,210,235,0)"); g.fillStyle = glow; g.fillRect(0, 0, 700, 700);
+  const disc = ring(...C, R); fill(disc, "#1b232d"); hatch(disc, { ang: 2.3, gap: 7, c: SKY, a: 0.17 });
+  // the lit part: from the right edge to the terminator, an ellipse that goes over
+  const e = Math.cos(left * Math.PI), lit = [...ring(...C, R, -TAU / 4, TAU / 4), ...Array.from({ length: 80 }, (_, i) => { const q = TAU / 4 - i / 79 * Math.PI; return [350 + Math.cos(q) * R * e, 350 + Math.sin(q) * R]; })];
+  const seas = [[300, 268, 52, 40], [384, 250, 34, 27], [418, 306, 38, 32], [282, 350, 46, 58], [352, 420, 42, 28], [452, 372, 20, 29], [330, 318, 26, 18]], holes = [[366, 498, 20], [306, 462, 13], [414, 458, 15], [250, 300, 11], [470, 300, 9], [392, 204, 12], [238, 412, 14], [442, 424, 9], [342, 228, 7], [330, 522, 9], [492, 348, 8], [284, 500, 8], [396, 372, 7]];
+  const face = (c, a) => { for (const [x, y, rx, ry] of seas) { const p = thru(Array.from({ length: 11 }, (_, i) => { const q = i / 11 * TAU, k = 0.82 + rnd() * 0.34; return [x + Math.cos(q) * rx * k, y + Math.sin(q) * ry * k]; }), true); hatch(p, { ang: 0.7, gap: 4.5, c, a }); hatch(p, { ang: 1.5, gap: 7, c, a: a * 0.7 }); }
+    for (const [x, y, r] of holes) { line(ring(x, y, r, 0, TAU, r * 0.86), 1.1, c, a * 1.5, 1); hatch(thru([[x - r, y], [x - r * 0.4, y - r * 0.8], [x + r * 0.5, y - r * 0.7], [x, y]], true), { gap: 3, c, a: a * 1.3 }); } };
+  seed(5); face(SKY, 0.16);
+  if (left > 0.002) { g.save(); path(lit); g.clip(); fill(disc, "#dcd8c9"); seed(5); face("#3e4650", 0.5); seed(9); for (let i = 0; i < 9; i++) { const q = rnd() * TAU; line([[366, 498], [366 + Math.cos(q) * 120, 498 + Math.sin(q) * 120]], 1, "#fffdf2", 0.35, 1); }
+    // softer towards the dark side
+    for (let i = 0; i < 9; i++) { const x = i * 6; g.globalAlpha = 0.075; g.strokeStyle = "#1b232d"; g.lineWidth = (9 - i) * 12; g.beginPath(); lit.slice(-80).forEach(([a, b], j) => j ? g.lineTo(a - x * 0.1, b) : g.moveTo(a, b)); g.stroke(); } g.globalAlpha = 1; g.restore(); }
+  seed(6); line(disc, 1.6, PENCIL, 0.8);
+  for (let i = 0; i < 60; i++) { const q = i / 60 * TAU - TAU / 4, gone = i / 60 < t, r = i % 5 ? 268 : 272, x = 350 + Math.cos(q) * r, y = 350 + Math.sin(q) * r, s = i % 5 ? 3.5 : 8; const star = [[x, y - s], [x, y + s]], flat = [[x - s, y], [x + s, y]]; line(star, i % 5 ? 1.2 : 1.8, gone ? "#56626e" : GOLD, gone ? 0.5 : 0.95, 1); line(flat, i % 5 ? 1.2 : 1.8, gone ? "#56626e" : GOLD, gone ? 0.5 : 0.95, 1); }
+}
+
+// ---- 3. the sundial at sunset: the shadow goes round the hours as the sun goes down
+function dial(t) {
+  const sun = [mix(560, 150, t), mix(150, 318, t * t)], sky = g.createLinearGradient(0, 0, 0, 350);
+  paper(); sky.addColorStop(0, `rgb(${mix(52, 20, t)},${mix(78, 26, t)},${mix(104, 50, t)})`); sky.addColorStop(0.65, `rgb(${mix(140, 118, t)},${mix(120, 56, t)},${mix(104, 62, t)})`); sky.addColorStop(1, `rgb(${mix(206, 214, t)},${mix(160, 104, t)},${mix(104, 52, t)})`); g.fillStyle = sky; g.fillRect(0, 0, 700, 352);
+  const glow = g.createRadialGradient(...sun, 10, ...sun, 250); glow.addColorStop(0, "rgba(255,226,160,.75)"); glow.addColorStop(0.2, "rgba(255,196,110,.3)"); glow.addColorStop(1, "rgba(255,170,90,0)"); g.fillStyle = glow; g.fillRect(0, 0, 700, 352);
+  seed(21); fill(ring(...sun, 30), "#ffe7b0"); line(ring(...sun, 30), 1.4, "#fff3d2", 0.9);
+  for (let i = 0; i < 13; i++) { const y = 60 + rnd() * 250, x = rnd() * 640, l = 60 + rnd() * 190; line(thru([[x, y], [x + l * 0.3, y - 5 - rnd() * 6], [x + l * 0.7, y - 2], [x + l, y + 2]]), 2.4, "#ffe2b8", 0.32); }
+  const hills = (pts, c, a) => { const p = thru(pts); fill([...p, [700, 420], [0, 420]], c); hatch([...p, [700, 420], [0, 420]], { ang: 0.5, gap: 8, c: CLAY, a }); line(p, 1.3, PENCIL, 0.5); };
+  hills([[0, 300], [110, 272], [220, 304], [350, 282], [480, 308], [600, 276], [700, 296]], "#3c3236", 0.3); hills([[0, 342], [160, 322], [330, 346], [520, 326], [700, 344]], "#26262a", 0.22);
+  g.fillStyle = "#1c2021"; g.fillRect(0, 350, 700, 350); for (let i = 0; i < 250; i++) { const x = rnd() * 700, y = 356 + Math.pow(rnd(), 0.7) * 340, h = 4 + (y - 350) * 0.05; line([[x, y], [x + off(4), y - h]], 1, GREEN, 0.25, 1); }
+  const C = [350, 492], RX = 246, RY = 96, e = (q, k = 1) => [C[0] + Math.cos(q) * RX * k, C[1] + Math.sin(q) * RY * k], top = ring(...C, RX, 0, TAU, RY);
+  // the stone: a pillar and a thick plate
+  const pillar = thru([[286, 560], [300, 600], [296, 660], [276, 700], [424, 700], [404, 660], [400, 600], [414, 560]]); fill(pillar, "#3a3935"); hatch(pillar, { gap: 5, a: 0.32 }); line(pillar, 1.5);
+  const rim = [...ring(...C, RX, 0, Math.PI, RY), ...ring(C[0], C[1] + 30, RX, Math.PI, 0, RY)]; fill(rim, "#45433d"); hatch(rim, { ang: 1.57, gap: 5, a: 0.34 }); line([...rim, rim[0]], 1.6); fill(top, "#6b665a"); hatch(top, { ang: 0.1, gap: 9, c: "#fff3d8", a: 0.17 });
+  // the shadow: away from the sun, longer as it goes down
+  const q = mix(Math.PI * 0.94, Math.PI * 0.06, t), tip = e(q, mix(0.56, 0.88, Math.abs(t - 0.5) * 2)), foot = [[350, 470], [350, 522]], shade = [foot[0], tip, foot[1]];
+  // the hours gone are hatched, from the first to the shadow
+  const gone = [C, ...Array.from({ length: 40 }, (_, i) => e(mix(Math.PI * 0.94, q, i / 39), 0.93))]; if (t > 0.01) hatch(gone, { ang: 1.1, gap: 8, c: GOLD, a: 0.42 });
+  fill(shade, "#14130f", 0.78); hatch(shade, { ang: 0.4, gap: 4, c: "#000", a: 0.6 });
+  line(top, 1.8); line(ring(...C, RX * 0.93, 0, TAU, RY * 0.93), 1, PENCIL, 0.6, 1); line(ring(...C, RX * 0.7, 0, TAU, RY * 0.7), 0.8, PENCIL, 0.4, 1);
+  ["VI", "VII", "VIII", "IX", "X", "XI", "XII", "I", "II", "III", "IV", "V", "VI"].forEach((n, i) => { const a = mix(Math.PI * 0.94, Math.PI * 0.06, i / 12); line([e(a, 0.7), e(a, 0.93)], 1.1, PENCIL, 0.7, 1); text(n, ...e(mix(Math.PI * 0.94, Math.PI * 0.06, i / 12), 0.81), 15, 0.95); });
+  // the gnomon, lit on the sun's side
+  const blade = [[350, 470], [350, 372], [352, 522]], thick = [[350, 372], [358, 376], [360, 520], [352, 522]]; fill(blade, t < 0.5 ? "#a8854d" : "#5f4e34"); fill(thick, t < 0.5 ? "#dcb672" : "#8a6d40"); hatch(thick, { ang: 1.4, gap: 4, c: "#ffe9bd", a: 0.45 }); line([...blade, blade[0]], 1.8, "#ffe9bd"); line([...thick, thick[0]], 1.5, "#ffe9bd");
+}
+
+// ---- 4. the tree: a sprout at the start, in full leaf at the end; nothing ever dies
+function tree(t) {
+  paper("#14191a"); seed(31); const ground = thru([[0, 612], [170, 598], [350, 604], [540, 596], [700, 610]]); fill([...ground, [700, 700], [0, 700]], "#1b201d"); hatch([...ground, [700, 700], [0, 700]], { ang: 0.25, gap: 9, c: CLAY, a: 0.25 }); line(ground, 1.5);
+  for (let i = 0; i < 120; i++) { const x = rnd() * 700, y = 606 + rnd() * 70; line([[x, y], [x + off(4), y - 5 - rnd() * 9]], 1, GREEN, 0.35, 1); }
+  const grown = (k) => clamp((t - k) / 0.3), leaves = [], wood = [];
+  // every branch is always thought out, so what was there stays where it was as the tree grows
+  (function branch(x, y, a, len, w, depth, born) {
+    const bend = off(0.24), parts = Array.from({ length: 4 }, () => off(0.1)), kids = depth ? 2 + (rnd() < 0.55 ? 1 : 0) : 0, k = Math.sqrt(grown(born)), size = 0.25 + 0.75 * clamp(t * 1.15), pts = [[x, y]]; let [px, py, q] = [x, y, a];
+    for (const p of parts) { q += bend / 4 + p; px += Math.cos(q) * len / 4 * k * size; py += Math.sin(q) * len / 4 * k * size; pts.push([px, py]); }
+    if (k > 0.02) wood.push({ pts, w: w * size * (0.3 + 0.7 * k), depth });
+    const n = depth < 3 ? 15 - depth * 2 : 0; for (let i = 0; i < n; i++) { const at = 1 + Math.floor(rnd() * 4), d = 8 + rnd() * 34, z = rnd() * TAU, s = 6 + rnd() * 7, c = rnd(), when = born + 0.06 + rnd() * 0.25, p = pts[at]; const l = clamp((t - when) / 0.1); if (l > 0) leaves.push([p[0] + Math.cos(z) * d * size, p[1] + Math.sin(z) * d * 0.8 * size, s * l, z, c]); }
+    // while it is small, two leaves at each tip: a sprout, not a stump
+    if (depth > 2 && k > 0.02 && t < 0.5) for (const z of [q - 0.9, q + 0.9]) { const s = 13 * k * clamp((0.5 - t) / 0.15); leaves.push([px + Math.cos(z) * s, py + Math.sin(z) * s, s, z, 0.8]); }
+    for (let i = 0; i < kids; i++) { const spread = (i - (kids - 1) / 2) * (0.72 + rnd() * 0.25) + off(0.16); branch(px, py, q + spread, len * (0.7 + rnd() * 0.13), w * 0.62, depth - 1, born + 0.1 + rnd() * 0.07); }
+  })(338, 604, -TAU / 4, 132, 19, 5, -0.12);
+  for (const { pts, w } of wood) { const p = limb(pts, [w * 1.12, w * 0.9, w * 0.72]); fill(p, "#4a3b2e"); if (w > 3) hatch(p, { ang: 1.3, gap: 4, c: "#e7c79c", a: 0.42 }); line([...p, p[0]], w > 3 ? 1.5 : 1, "#ead9bd", 0.85, w > 3 ? 2 : 1); }
+  if (t > 0.3) for (const [s, l] of [[-1, 74], [1, 88], [-0.5, 36]]) { const k = clamp((t - 0.3) / 0.5); line(thru([[338 + s * 13 * k, 600], [338 + s * 40 * k, 607], [338 + s * l * k, 620]]), 3.2 * k, "#ead9bd", 0.6); }
+  const tones = ["#5f8a57", "#7ba66c", "#9cc48a", "#c6d98c"];
+  for (const [x, y, s, z, c] of leaves) { const d = [Math.cos(z), Math.sin(z)], p = thru([[x - d[0] * s, y - d[1] * s], [x - d[1] * s * 0.5, y + d[0] * s * 0.5], [x + d[0] * s, y + d[1] * s], [x + d[1] * s * 0.5, y - d[0] * s * 0.5]], true); fill(p, tones[Math.floor(c * 4)], 0.72); g.globalAlpha = 0.55; g.strokeStyle = "#e6f0d2"; g.lineWidth = 0.8; path(p); g.stroke(); g.globalAlpha = 1; }
+  // done: it has fruit
+  if (t > 0.97) leaves.filter((_, i) => i % 23 === 0).forEach(([x, y]) => { fill(ring(x, y, 7), CLAY); line(ring(x, y, 7), 1.2, "#ffe0c2", 0.9, 1); });
+}
+
+const SCENES = [
+  [man, "The Vitruvian man", "One arm stays at twelve, the other goes round. The hatched part is what's left."],
+  [moon, "The moon", "The lit part is what's left: full at the start, dark at the end. The stars are the minutes."],
+  [dial, "The sundial", "The shadow crosses the hours while the sun goes down. Shown as the timer; it could tell the time of day."],
+  [tree, "The tree", "Grows with the work done, from a sprout to full leaf, with fruit at the end. What has grown stays."],
+];
+const main = document.querySelector("main"), t = document.getElementById("t"), play = document.getElementById("play");
+const views = SCENES.map(([draw, name, says], i) => { const s = document.createElement("section"), c = document.createElement("canvas"), h = document.createElement("h2"), p = document.createElement("p"); c.width = c.height = 1000; c.setAttribute("role", "img"); c.setAttribute("aria-label", name); h.textContent = `${i + 1}. ${name}`; p.textContent = says; s.append(c, h, p); main.append(s); return { draw, x: c.getContext("2d") }; });
+function show() { const v = Number(t.value) / 100, left = Math.round((1 - v) * 60); document.getElementById("o").textContent = `${60 - left}m of 1h · ${left}m left`; for (const { draw, x } of views) { g = x; g.setTransform(1000 / 700, 0, 0, 1000 / 700, 0, 0); g.clearRect(0, 0, 700, 700); draw(v); } }
+let timer = 0; const stop = () => { clearInterval(timer); timer = 0; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); };
+t.addEventListener("input", () => { stop(); show(); });
+play.addEventListener("click", () => { if (timer) return stop(); if (t.value === "100") t.value = "0"; play.textContent = "Stop"; play.setAttribute("aria-pressed", "true"); timer = setInterval(() => { t.value = String(Number(t.value) + 1); show(); if (t.value === "100") stop(); }, 120); });
+show();
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Several rows at once** (DESIGN §8.1, §8.9; 1 Jan 2027): in Events, Markers & changes, Routines and Archived, and in a List day: Shift+click or Shift+arrows (Alt+Shift+arrows while in the search box) pick a run, Ctrl+click or Ctrl+Shift+Space one more, Esc goes back to one. In the lists, Enter shows the fields they share, and while searching "Pick all" takes everything found. In a List day a bar under the list has deadline, length, priority, move, backlog, finish and delete. One Undo for all. Taken: with one row picked nothing looks different; a new search drops what was picked; a Timeline day stays as it was, as Shift draws a time range there.
+- [ ] **Work for an exam** (DESIGN §3.13; 1 Jan 2027): Today says which coming exam has no work, with *Link tasks…* and *Needs none*; the exam's own editor lists its work. You link tasks you have; none is made. Taken: a linked task is due the day before and moves with the exam, **in place of any deadline it had**; a task of the exam's project already due by then counts, so nothing is said; unlinking keeps the date. Settings, "Remind me of exams with no work linked", on by default.
 - [ ] **The first task of a List day, and the selection** (DESIGN §8.9; 1 Jan 2027): the first task has a heading, "First · why", and a little room under it, with no green of its own: a background only ever says how far a task is. The selected row has one thin blue line, in a List day and in a Timeline day, where the block on now keeps a green border and "28m left" but no green background.
 - [ ] **Finding in Review** (DESIGN §8.5; 1 Jan 2027): the box at the top of Review (Ctrl+F goes to it) finds a section by its name or a word like it ("stale", "heatmap", "habits") and a task, project or event in any section, its rows open on it; the rest leaves the screen. Enter: the next match, or the keys on the only one; ↓ puts the keys on it; Esc empties it. Every section has a command.
 - [ ] **Going stale** (DESIGN §3.14; 31 Dec 2026): in Review, or Ctrl+K, "Review: going stale": the open tasks with no edit and no time logged for 15 days, each with Archive, Keep and Done; a line under the summary says how many. Settings, "List untouched tasks", has the days, or never. Taken: "Archive" drops it first (Undo brings it back whole); a part of a project has "Drop", as it leaves with its project; the backlog, what repeats, reminders and what starts or is fixed on a day to come aren't listed; skipping a task doesn't count as touching it.
@@ -264,7 +266,7 @@ It can be opened at any time, for tomorrow too.
 
 **Today:** most of the numbers exist (Review's summary, Catch up, free time and "What if I take it off?", in `core/insights.ts` and `core/free-time.ts`). Nothing knows that it is the first time the app opens in a day.
 
-**To decide, in an interview before building:** nearly everything, among it when a day starts, what it leaves out, and what stays in Review.
+**Questions** (1 Jan 2027, asked): (1) Does it open by itself or is it a line to press? (recommended: one line at the top of Today, gone once opened or closed) (2) When does a day start? (recommended: the first time you open shed after 05:00) (3) What is in it? (recommended: four things only: the hours and first tasks, whether the day can be taken off, what was left from yesterday, and the next deadline or exam) (4) Is it part of Review? (recommended: yes, Review's summary for a day to come, so nothing is said in two places) (5) The week and the month? (recommended: the same line on Monday and on the 1st, after the day's has been used)
 
 ---
 
@@ -272,13 +274,13 @@ It can be opened at any time, for tomorrow too.
 
 **The ask:** in the whole app, select several things and edit them together; selecting and editing should work the same everywhere, row and table based.
 
-**Built first:** what a task waits for, as a table (31 Dec 2026, `waits-table.tsx`; picking is shared, `logic/row-pick.ts`). Tasks could already be picked several at once.
+**Where it fits** (1 Jan 2027, view by view, from the code): [docs/rows-everywhere.md](docs/rows-everywhere.md).
 
-**Next, after trying that one for a while (decided, user, 31 Dec 2026):** the lists of events, markers and routines, picked and edited in place the same way, with one shared way for all, not one per view. Today's rows are apart: Shift there draws a time range.
+**Built:** what a task waits for, as a table (31 Dec 2026); the lists of events, markers, routines and archived work, and a List day (1 Jan 2027, above; to be tried). Picking is shared, `logic/row-pick.ts`.
 
-**To decide:** which fields of events and markers can be given to several at once (recommended: category, project, place and colour first; days and hours after).
+**Next, after using it for a while:** 1. Review's Inbox, Backlog, Going stale and Done, the same way. 2. Sorting the lists and Review's tables by a column. 3. One query for markers, routines and the archive, as events have. 4. Places and colour rules on the shared list.
 
-**Later, perhaps (advanced):** a toggle to share the typed amount between the picked rows instead of giving it to each.
+**To decide:** whether days and hours can be given to several events at once (recommended: after some use; a category, project and place are there now).
 
 ---
 
@@ -297,7 +299,7 @@ It can be opened at any time, for tomorrow too.
 - In Focus it is a big backdrop, part of the app, that gets out of the way of what you use, with a way to turn it off; not in Today (user, 27 Dec 2026).
 - The camera drifts slowly by itself. Looking around always works, walking is behind a button.
 
-**Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
+**Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The clocks and the tree, one scene each, to pick a look from (1 Jan 2027): [clocks-and-tree.html](docs/sketches/clocks-and-tree.html). The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
 
 **Left, in the order proposed:**
 1. **The tree and the clock**, one scene each in this look first. To decide: whether the tree is a project's, like the car, or the day's (proposed: a project can have it instead of the car, and the day's comes after).
@@ -305,7 +307,7 @@ It can be opened at any time, for tomorrow too.
    - **The Vitruvian man:** Leonardo's drawing of a man in a circle, as an old, more realistic ink drawing in the car's hand-drawn style. His arms are the clock's hands, or the whole man turns.
    - **A moon clock:** the moon tells the time, or how much of it is left. A real moon dial only fits the moon's phase, so it would be adjusted to the time.
    - **A sundial** with a sunset behind it: still a drawing, so it fits the app, but closer to real and less technical. You can move the camera around it and see the light and the shadow change.
-   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). First, one still scene of each to pick the look, as was done for the car.
+   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera; the next step waits for the user to pick.
 2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
 3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
 4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.
@@ -349,9 +351,10 @@ Nothing open. What doesn't work in the list above comes here.
 ## Work for an exam: what was left for later (user, 22 Dec 2026)
 
 The link and the honest free time are built (DESIGN §3.13). Ideas not built:
-- "Add work for this" on the exam: makes a task or group in its project, already due before it.
+- ~~"Add work for this" on the exam~~: no; you link tasks you have (user, 1 Jan 2027; built, above).
 - "Doesn't fit before Exam: 2h over" when a task is added or grows.
-- An exam with no work linked says so.
+- An exam made by changing one date of a class isn't reminded of, and has no list of its work.
+- "Needs none" isn't written in the plan as text, so loading the text forgets it.
 - Exams as milestones in the graph; a table per deadline in Review.
 
 ## Review as insight: what is left (user wish, 14 Dec 2026)
@@ -388,6 +391,8 @@ A native desktop UI instead of the webview, to see whether it is faster, denser 
 ---
 
 ## Planner features
+
+**On hold (user, 1 Jan 2027):** nothing under "Reserve days" and "Smaller model items" is built before the ideas are cleaned up. What each is for, what shed does today and what to keep, as a proposal: [docs/small-planner-ideas.md](docs/small-planner-ideas.md).
 
 ### Reserve days
 - **Spec:** weekdays (or dates) marked **reserve**: their hours count as available but cost something to use, so work only lands there when the rest of the week can't absorb it. Optional cap ("at most 2h"). Hatched on the timeline; the explanation says when reserve time was used and why.
@@ -429,6 +434,8 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
 
 ## A landing page (user wish, 5 Dec 2026)
+
+**Not a priority** (user, 1 Jan 2027): there is one elsewhere. Left here for later.
 
 A public page for people who don't know shed yet, on the hosted site:
 - **What it is** in a line and a picture: a planner that decides how many hours go to which task each day, around your calendar, and re-plans as things happen.

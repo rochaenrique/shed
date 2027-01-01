@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Check, ChevronDown, CircleSlash, Clock, Flag, Hourglass, Play, Plus, Undo2, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -49,7 +49,7 @@ import {
   type ListView,
 } from "@/logic/list-day";
 import type { AskFor } from "@/logic/questions";
-import { selectTask } from "@/logic/selection";
+import { extendSelection, focusSelected, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 import type { TaskInfo } from "@/logic/task-info";
 import type { CheckingIn } from "@/logic/today-checkins";
 import { hoursText, riskText, riskToday, weekHours } from "@/logic/behind";
@@ -60,11 +60,12 @@ import { tick, timerRun } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
 import { Tomato } from "./pomodoro-face";
 import { DurationField } from "./fields";
+import { SeveralTasks } from "./several-tasks";
 import { TaskName } from "./task-name";
 import { StartNow } from "./waiting-note";
 import { RowRing, RowSays, tint } from "./steps";
 import type { RowMarks } from "@/logic/steps";
-import { useLeftRisks, useListSort, useSelectedTask, useSwitch } from "./use-stores";
+import { useLeftRisks, useListSort, useSelectedTask, useSelection, useSwitch } from "./use-stores";
 
 /**
  * A List day in Today (docs/list-days-plan.md §1, §2): how much is done and left, the day's tasks in order with how long
@@ -171,13 +172,40 @@ export function ListDay(p: ListProps) {
   const going = timer?.going ?? false;
   const name = (id: string) => info(id).base;
   const selected = useSelectedTask();
+  const all = useSelection().ids;
   const [open, setOpen] = useState<Open>(null);
   const [adding, setAdding] = useState(false);
   const [having, setHaving] = useState(false);
   const [added, setAdded] = useState<Added | null>(null);
   const [drag, setDrag] = useState<{ workId: string; over: number } | null>(null);
   const list = useRef<HTMLOListElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const focusOn = (workId: string) => setTimeout(() => list.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(workId)}"] button`)?.focus(), 60);
+  // several rows picked as in Tasks (selection.ts): what is done to them is a command on the selected tasks
+  const ids = v ? [...v.rows, ...v.waiting].map((t) => t.workId) : [];
+  const picked = all.length > 1 ? ids.filter((id) => all.includes(id)) : [];
+  const nameOf = (id: string | null) => (id ? box.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] [data-row-name] button`) : null);
+  /** Shift and Ctrl on a row; on one of its buttons they are the button's (the timer's). */
+  const onRowMouse = (e: MouseEvent, id: string) => {
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey) || e.button !== 0) return false;
+    const control = (e.target as HTMLElement).closest("button, input");
+    return !control || !!control.closest("[data-row-name]") ? id : false;
+  };
+  const onPickKeys = (e: KeyboardEvent) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-task]")?.dataset.task;
+    if (!id || (e.target as HTMLElement).closest("input, [role='slider']")) return;
+    const a = actionOf(e.nativeEvent, "list");
+    if (e.key === "Escape" && picked.length > 1) selectTask(id);
+    else if (a === "list-extend-down" || a === "list-extend-up") extendSelection(ids, id, a === "list-extend-down" ? 1 : -1);
+    else if (a === "list-toggle-one") toggleSelected(id);
+    else if (a === "list-cursor-down" || a === "list-cursor-up") {
+      const to = ids[ids.indexOf(id) + (a === "list-cursor-down" ? 1 : -1)];
+      if (to) moveCursor(to);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    nameOf(selectedTask())?.focus();
+  };
   const put = (t: DayTask, to: number) => {
     if (v && putRow({ ...checking, inputs }, v.rows, t.workId, to)) focusOn(t.workId);
   };
@@ -226,9 +254,23 @@ export function ListDay(p: ListProps) {
     <li
       key={t.workId}
       data-task={t.workId}
-      data-selected={t.workId === selected || undefined}
+      data-selected={t.workId === selected || picked.includes(t.workId) || undefined}
       data-keylist-start={i === 0 && !waiting ? true : undefined}
-      onFocus={() => selectTask(t.workId)}
+      // focus coming to one of several picked, or to where Ctrl+arrows put the cursor, leaves them picked
+      onFocus={() => (selectedTasks().includes(t.workId) ? focusSelected(t.workId) : selectedTask() !== t.workId && selectTask(t.workId))}
+      onMouseDown={(e) => {
+        if (!onRowMouse(e, t.workId)) return;
+        e.preventDefault();
+        if (e.shiftKey) selectRange(ids, t.workId);
+        else toggleSelected(t.workId);
+      }}
+      onClickCapture={(e) => {
+        if (!onRowMouse(e, t.workId)) return;
+        // its name doesn't open it then
+        e.preventDefault();
+        e.stopPropagation();
+        nameOf(selectedTask())?.focus();
+      }}
       onClick={() => selectTask(t.workId)}
       draggable={!waiting}
       onDragStart={(e) => {
@@ -256,6 +298,8 @@ export function ListDay(p: ListProps) {
         // the first stands apart under its own heading; a background only ever says how far a task is
         i === 0 && !waiting && v.rows.length > 1 && "mb-2",
         t.workId === selected && "border-sky-400",
+        // a background only says how far a task is: the picked ones have the line at their side too
+        picked.includes(t.workId) && "border-sky-400 shadow-[inset_3px_0_0_var(--color-sky-400)]",
         drag && drag.workId !== t.workId && drag.over === i && "border-dashed border-sky-400",
         p.rowClass?.(t.workId),
       )}
@@ -273,7 +317,9 @@ export function ListDay(p: ListProps) {
       <RowRing marks={far} />
       <RowSays marks={far} />
       <span className="flex min-w-32 flex-1 flex-col gap-0.5">
-        <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} />
+        <span data-row-name className="flex min-w-0">
+          <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} />
+        </span>
         {(how || rowNote(t, date)) && (
           <span className="text-[11px] text-muted-foreground">
             {how && (
@@ -447,6 +493,7 @@ export function ListDay(p: ListProps) {
         )}
       </section>
 
+      <div ref={box} className="contents" onKeyDown={onPickKeys}>
       {v.rows.length > 0 && (
         <p className="-mb-1 text-xs text-emerald-300/90" data-testid="day-first">
           <span className="font-medium tracking-wide uppercase">First</span>
@@ -508,6 +555,8 @@ export function ListDay(p: ListProps) {
           </ol>
         </section>
       )}
+      {picked.length > 1 && <SeveralTasks ids={picked} inputs={inputs} />}
+      </div>
       {p.events}
       {v.did.length > 0 && (
         <section className="flex flex-col gap-1 text-sm" aria-label="Completed">

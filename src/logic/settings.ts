@@ -66,6 +66,7 @@ export const SETTINGS: Setting[] = [
     ["progress-today", "How far a task is, on its row in Today", "ring tint progress focus small window"],
     ["progress-tasks", "How far a task is, on its row in Tasks", "ring tint progress tree"],
     ["reminders-completed", "Show completed reminders", "today checklist ticked checked done"],
+    ["exam-work", "Remind me of exams with no work linked", "today study task test final link require"],
     ["day-sort", "Sort of a List day", "order best next priority deadline today"],
     ["show-done", "Show done tasks", "finished completed hide tasks graph tree"],
     ["graph-follow", "Graph follows selection", "pan zoom dependencies"],

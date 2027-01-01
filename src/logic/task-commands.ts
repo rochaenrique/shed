@@ -35,8 +35,8 @@ import { shows } from "./views";
 
 /** The commands on a task (commands.ts, `task-*`), and those that make one. */
 
-/** What task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks. */
-export const selectionTarget = ({ inputs, editing }: Pick<Running, "inputs" | "editing">) => [selectedTask(), editing, pickedRow()].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
+/** What task commands act on by default: the selected task (one made again each time is no task of the plan: another of the selected), else the one in Selection, else the one picked in Tasks. */
+export const selectionTarget = ({ inputs, editing }: Pick<Running, "inputs" | "editing">) => [selectedTask(), ...(selectedTasks().length > 1 ? selectedTasks() : []), editing, pickedRow()].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
 
 /** A task just made: selected, shown in Tasks, its name ready to type over. */
 function nameNew({ screen }: Running, id: string) {

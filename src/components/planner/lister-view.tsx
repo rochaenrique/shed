@@ -1,14 +1,19 @@
 "use client";
 
 import { ChevronRight, FileText, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
-import { actionOf } from "@/logic/keymap";
+import { editsTogether } from "@/logic/plan-edits";
+import { actionOf, extendFromText } from "@/logic/keymap";
 import { listAction, listStep } from "@/logic/lister";
+import { NONE_PICKED, type Picked, pickCursor, pickMore, pickOne, pickRun, pickToggle } from "@/logic/row-pick";
+import type { Mutator } from "@/logic/session";
+import { manyFields, type RowRef } from "@/logic/setup-many";
+import { ManyFields } from "./many-fields";
 import { useUndoNote } from "./use-undo-note";
 import { focusSearch } from "./view-find";
 import { claimSelection, type Owner, releaseSelection } from "@/logic/selection-owner";
@@ -24,9 +29,11 @@ export interface ListRow {
   /** a colour dot before the title */
   dot?: string;
   editor: () => ReactNode;
-  remove?: () => void;
-  /** other things to do with it, as buttons over its editor; `list-show` runs the first */
-  actions?: { label: string; run: () => void }[];
+  remove?: Mutator;
+  /** what it is, for the fields several picked rows are given together (logic/setup-many.ts) */
+  many?: RowRef;
+  /** other things to do with it, as buttons over its editor; `list-show` runs the first. A `change` of the plan can be made to several picked rows */
+  actions?: ({ label: string } & ({ run: () => void; change?: never } | { change: Mutator; run?: never }))[];
 }
 export interface ListSection {
   id: string;
@@ -46,9 +53,12 @@ export type ListRequest = { id: string; n: number } | null;
  * same moving keys as every list (lister.ts). Enter opens a row's editor in Selection (or beside the list
  * when no Selection view is open), Delete in an empty search box deletes the row, Esc goes back. The plan as
  * text for these things is one press away ("Text").
+ *
+ * Several rows are picked as tasks are (row-pick.ts): what they share is then edited in Selection, in one go.
  */
 export function ListerView({
   inputs,
+  update,
   owner,
   label,
   placeholder,
@@ -61,6 +71,7 @@ export function ListerView({
 }: {
   /** the plan listed */
   inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
   owner: Extract<Owner, `${string}-list`>;
   label: string;
   placeholder: string;
@@ -77,6 +88,7 @@ export function ListerView({
   // the highlighted row: its key, and where it was (to stay near there when it goes)
   const [at, setAt] = useState<{ key: string; i: number }>({ key: "", i: 0 });
   const [open, setOpen] = useState<string | null>(null);
+  const [pick, setPick] = useState<Picked>(NONE_PICKED);
   const [asText, setAsText] = useState(false);
   const [deleted, setDeleted] = useUndoNote(inputs);
   const box = useRef<HTMLInputElement>(null);
@@ -87,6 +99,10 @@ export function ListerView({
   const found = rows.findIndex((r) => r.key === at.key);
   const i = found >= 0 ? found : Math.max(0, Math.min(at.i, rows.length - 1));
   const current: ListRow | undefined = rows[i];
+  const keys = rows.map((r) => r.key);
+  // several picked, in the order shown: only rows in sight
+  const picked = rows.filter((r) => pick.ids.includes(r.key));
+  const several = picked.length > 1;
   const owned = useSelectionOwner() === owner;
   const inSelection = useInSelection();
   const opened = open === null ? undefined : rows.find((r) => r.key === open);
@@ -105,14 +121,34 @@ export function ListerView({
     const r = rows[n];
     if (!r) return;
     setAt({ key: r.key, i: n });
+    dropPicks();
     // an editor already open follows the highlight
     if (opened && owned) setOpen(r.key);
-    requestAnimationFrame(() => root.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }));
+    inSight();
+  };
+  const inSight = () => requestAnimationFrame(() => root.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }));
+  /** One row again: what the picked ones showed in Selection goes, an editor open before them comes back. */
+  const dropPicks = () => {
+    setPick(NONE_PICKED);
+    if (several && !opened) releaseSelection(owner);
+  };
+  /** The picks a step starts from: with none yet, the highlighted row. */
+  const from = (): Picked => (current && !pick.ids.includes(current.key) && !several ? pickOne(current.key) : pick);
+  const pickRows = (next: Picked | null) => {
+    if (!next) return;
+    setPick(next);
+    if (next.current) setAt({ key: next.current, i: keys.indexOf(next.current) });
+    if (next.ids.length > 1) claimSelection(owner);
+    else if (several && !opened) releaseSelection(owner);
+    inSight();
   };
   const openRow = (key: string, focus: boolean) => {
+    setPick(NONE_PICKED);
     setOpen(key);
     claimSelection(owner);
-    if (!focus) return;
+    if (focus) focusFields();
+  };
+  const focusFields = () => {
     // once it's there (Selection may have to come into sight first): its first field
     const go = (tries: number) => {
       const field = detailEl()?.querySelector<HTMLElement>("[data-list-fields] :is(input, select, textarea, button)");
@@ -124,28 +160,39 @@ export function ListerView({
     focusing.current = setTimeout(() => go(10), 0);
   };
   const close = () => {
+    setPick(NONE_PICKED);
     setOpen(null);
     releaseSelection(owner);
     box.current?.focus();
   };
-  const remove = (r: ListRow | undefined) => {
-    if (!r?.remove) return;
-    const n = rows.indexOf(r);
-    const next = rows[n + 1] ?? rows[n - 1];
-    if (open === r.key) close();
-    r.remove();
+  const remove = (which: (ListRow | undefined)[]) => {
+    const gone = which.filter((r): r is ListRow => !!r?.remove);
+    if (!gone.length) return;
+    const n = rows.indexOf(gone[0]);
+    const left = (r: ListRow) => !gone.includes(r);
+    const next = rows.slice(n).find(left) ?? rows.slice(0, n).findLast(left);
+    if (several || gone.some((r) => r.key === open)) close();
+    update(editsTogether(gone.map((r) => r.remove!)));
     setAt({ key: next?.key ?? "", i: n });
-    setDeleted(r.title);
+    setDeleted(gone.length > 1 ? `${gone.length} items` : gone[0].title);
   };
+  const act = (x: NonNullable<ListRow["actions"]>[number]) => (x.change ? update(x.change) : x.run());
   const add = (s: ListSection | undefined) => {
     const key = s?.add?.run();
     if (!key) return;
     setAsText(false);
-    setQ("");
-    setDeleted(null);
+    search("");
     setAt({ key, i: 0 });
     openRow(key, true);
   };
+
+  const search = (v: string) => {
+    setQ(v);
+    setAt({ key: "", i: 0 });
+    dropPicks();
+    setDeleted(null);
+  };
+  const pickAll = () => pickRows({ current: current?.key ?? null, ids: keys, anchor: keys[0] ?? null });
 
   // the palette's commands for the list that shows
   const run = (id: string) => {
@@ -157,11 +204,22 @@ export function ListerView({
       setAsText(false);
       requestAnimationFrame(() => focusSearch(() => box.current));
     }
+    else if (id === "pick-all") pickAll();
+    else if (id === "edit" && several) focusFields();
     else if (id === "edit" && current) openRow(current.key, true);
-    else if (id === "delete") remove(opened ?? current);
+    else if (id === "delete") remove(several ? picked : [opened ?? current]);
     else if (id === "text" && text) setAsText((v) => !v);
-    else if (id === "show") (opened ?? current)?.actions?.[0]?.run();
+    else if (id === "show") {
+      const first = (opened ?? current)?.actions?.[0];
+      if (several && together.length) update(together[0].change);
+      else if (first) act(first);
+    }
   };
+  // what several picked rows can have done to all of them, by its name
+  const together = (several ? (picked[0].actions ?? []) : []).flatMap(({ label }) => {
+    const all = picked.map((r) => r.actions?.find((x) => x.label === label)?.change);
+    return all.every((m) => !!m) ? [{ label, change: editsTogether(all as Mutator[]) }] : [];
+  });
   const latest = useRef(run);
   useEffect(() => {
     latest.current = run;
@@ -177,7 +235,8 @@ export function ListerView({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
-      if (q) setQ("");
+      if (several) close();
+      else if (q) setQ("");
       else if (opened && owned) close();
       else return;
       e.preventDefault();
@@ -187,7 +246,7 @@ export function ListerView({
     // Delete has nothing to delete in an empty box: it deletes the row, the same key as for a task
     if (!q && actionOf(e.nativeEvent, "global") === "cmd:task-delete") {
       e.preventDefault();
-      remove(current);
+      remove(several ? picked : [current]);
       return;
     }
     // and the box, empty, has no text to undo: the plan's Undo, as the button beside "Deleted …"
@@ -199,19 +258,40 @@ export function ListerView({
       return;
     }
     const a = listAction(e);
+    if (current && (a === "list-extend-down" || a === "list-extend-up") && (!q || extendFromText(e.nativeEvent))) {
+      e.preventDefault();
+      return pickRows(pickMore(from(), keys, current.key, a === "list-extend-down" ? 1 : -1));
+    }
+    if (current && (a === "list-cursor-down" || a === "list-cursor-up")) {
+      e.preventDefault();
+      const to = keys[i + (a === "list-cursor-down" ? 1 : -1)];
+      return pickRows(to ? pickCursor(from(), to) : null);
+    }
+    if (current && a === "list-toggle-one") {
+      e.preventDefault();
+      return pickRows(pickToggle(pick, current.key));
+    }
     const step = listStep(a, i, rows.length);
     if (step !== null) {
       e.preventDefault();
       move(step);
     } else if (a === "list-open" && current) {
       e.preventDefault();
+      if (several) return focusFields();
       setAt({ key: current.key, i });
       openRow(current.key, true);
     }
   };
+  const onRow = (e: MouseEvent, r: ListRow) => {
+    box.current?.focus();
+    if (e.shiftKey) return pickRows(pickRun(from(), keys, r.key));
+    if (e.ctrlKey || e.metaKey) return pickRows(pickToggle(from(), r.key));
+    setAt({ key: r.key, i: rows.indexOf(r) });
+    openRow(r.key, false);
+  };
 
   const listId = `${owner}-rows`;
-  const detail = opened && (
+  const detail = (several || opened) && (
     <InSelection owner={owner}>
       <aside
         data-list-detail={owner}
@@ -226,19 +306,34 @@ export function ListerView({
           close();
         }}
       >
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{opened.title}</h3>
-        {opened.actions && (
+        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{several ? `${picked.length} picked` : opened!.title}</h3>
+        {several ? (
+          <ManyFields key={picked.map((r) => r.key).join()} fields={manyFields(inputs, picked.map((r) => r.many))} n={picked.length} update={update}>
+            {together.map((x) => (
+              <Button key={x.label} size="xs" variant="outline" onClick={() => (close(), update(x.change))}>
+                {x.label} {picked.length}
+              </Button>
+            ))}
+            {picked.some((r) => r.remove) && (
+              <Button size="xs" variant="outline" onClick={() => remove(picked)}>
+                Delete {picked.filter((r) => r.remove).length}
+              </Button>
+            )}
+          </ManyFields>
+        ) : opened!.actions && (
           <div className="flex flex-wrap gap-1" data-roving>
-            {opened.actions.map((x) => (
-              <Button key={x.label} size="xs" variant="outline" onClick={x.run}>
+            {opened!.actions.map((x) => (
+              <Button key={x.label} size="xs" variant="outline" onClick={() => act(x)}>
                 {x.label}
               </Button>
             ))}
           </div>
         )}
-        <div data-list-fields key={opened.key}>
-          {opened.editor()}
-        </div>
+        {!several && (
+          <div data-list-fields key={opened!.key}>
+            {opened!.editor()}
+          </div>
+        )}
       </aside>
     </InSelection>
   );
@@ -256,15 +351,16 @@ export function ListerView({
           aria-label={`Search ${label.toLowerCase()}`}
           placeholder={placeholder}
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setAt({ key: "", i: 0 });
-            setDeleted(null);
-          }}
+          onChange={(e) => search(e.target.value)}
           onKeyDown={onKeyDown}
           className="h-8 min-w-80 flex-1 text-sm"
           disabled={asText}
         />
+        {q && rows.length > 1 && !asText && (
+          <Button size="xs" variant="ghost" onClick={() => (pickAll(), box.current?.focus())} title="To edit or delete them together">
+            Pick all {rows.length}
+          </Button>
+        )}
         {shown.map(
           (s) =>
             s.add && (
@@ -300,7 +396,7 @@ export function ListerView({
         <div className="flex flex-col gap-2">{text}</div>
       ) : (
         <div className={cn("flex flex-col gap-4", !inSelection && "@2xl:flex-row")}>
-          <div id={listId} role="listbox" aria-label={label} className="flex min-w-0 flex-1 flex-col gap-3">
+          <div id={listId} role="listbox" aria-multiselectable aria-label={label} className="flex min-w-0 flex-1 flex-col gap-3">
             {shown.map((s) => (
               <div key={s.id} role="group" aria-label={s.title} className="flex flex-col">
                 <div className="px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" aria-hidden>
@@ -309,26 +405,23 @@ export function ListerView({
                 {s.rows.length === 0 && <p className="px-1 py-1 text-xs text-muted-foreground/80">{q ? "No match." : s.empty}</p>}
                 {s.rows.map((r) => {
                   const on = current?.key === r.key;
+                  const marked = several && picked.includes(r);
                   return (
                     <div
                       key={r.key}
                       id={`${listId}-${r.key}`}
                       role="option"
-                      aria-selected={on}
+                      aria-selected={several ? marked : on}
                       data-active={on}
                       // the search box keeps the focus: its keys are the list's
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setAt({ key: r.key, i: rows.indexOf(r) });
-                        box.current?.focus();
-                        openRow(r.key, false);
-                      }}
-                      className={cn("flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-sm", on ? "border-foreground/40 bg-muted/40" : "border-transparent hover:bg-muted/30")}
+                      onClick={(e) => onRow(e, r)}
+                      className={cn("flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-sm", on ? "border-foreground/40" : "border-transparent", marked ? "bg-sky-500/15" : on ? "bg-muted/40" : "hover:bg-muted/30")}
                     >
                       {r.dot && <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: r.dot }} />}
                       <span className="min-w-40 flex-1 break-words"><Lit text={r.title} by={lits} /></span>
                       {r.meta && <span className="text-[11px] text-muted-foreground tabular-nums"><Lit text={r.meta} by={lits} /></span>}
-                      {open === r.key && owned && <ChevronRight aria-label="open" className="size-3 shrink-0 text-muted-foreground" />}
+                      {open === r.key && owned && !several && <ChevronRight aria-label="open" className="size-3 shrink-0 text-muted-foreground" />}
                     </div>
                   );
                 })}
@@ -346,6 +439,7 @@ export function ListerView({
           hints={[
             { ids: ["list-up", "list-down"], label: "move" },
             { ids: ["list-open"], label: "edit" },
+            { ids: ["list-extend-down"], label: "pick several" },
             { ids: ["cmd:task-delete"], label: "delete (empty search)" },
           ]}
         />

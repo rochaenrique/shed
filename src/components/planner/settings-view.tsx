@@ -12,7 +12,7 @@ import { setMoves } from "@/logic/progress-animation";
 import { toggleReviewTogether } from "@/logic/review-together";
 import type { Mutator } from "@/logic/session";
 import { desktopFound, settingsFound, settingsIn } from "@/logic/settings";
-import { completedReminders, graphFollows, listPercents, marksFollow, movesOnLog, numberDay, numberLeft, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInFocus, progressInPomodoro, progressInTasks, progressInToday, timerOnTimeline } from "@/logic/switches";
+import { completedReminders, graphFollows, listPercents, marksFollow, movesOnLog, numberDay, numberLeft, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInFocus, progressInPomodoro, progressInTasks, progressInToday, remindExamWork, timerOnTimeline } from "@/logic/switches";
 import { setShowDone } from "@/logic/tree";
 import { inDesktopApp } from "@/lib/plan-store";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
@@ -91,6 +91,7 @@ function DeviceSettings({ planId }: { planId?: string }) {
         <SwitchRow id="progress-today" of={progressInToday} title="The ring, and the light tint behind the row; also in Focus and the small window" />
         <SwitchRow id="progress-tasks" of={progressInTasks} title="The ring, and the light tint behind the row" />
         <SwitchRow id="reminders-completed" of={completedReminders} title="In Today: those ticked that day stay at the end of the list" />
+        <SwitchRow id="exam-work" of={remindExamWork} title="A line in Today for the next exam nothing is linked to, until you link work or say it needs none" />
         <SettingRow id="day-sort">
           <NativeSelect aria-label="Sort of a List day" value={sort} onChange={setListSort} options={LIST_SORTS.map((s) => ({ value: s.id, label: s.label }))} />
         </SettingRow>

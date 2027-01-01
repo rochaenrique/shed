@@ -34,6 +34,7 @@ import { changeEventOn, type EventAction } from "@/logic/event-day";
 import { fromNowIndex, hourRange, inRange, pickedInto, rangeFromNow } from "@/logic/range-pick";
 import { useAsk } from "./ask";
 import { useNow, useToday } from "./use-now";
+import { ExamNote } from "./exam-work";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
 import { TaskName } from "./task-name";
@@ -734,6 +735,7 @@ export function TodayView({
       </div>}
       {find.bar}
       {isToday && askStep}
+      {isToday && <ExamNote inputs={inputs} update={update} />}
       <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
       {having && !isList && isToday && (
         <HaveTime

@@ -806,6 +806,8 @@ const PlanInputObject = z.object({
   archiveAfter: z.union([z.number().int().min(1).max(3650), z.literal("never")]).optional(),
   /** An open task untouched for this many days is listed as going stale (stale.ts); unset: 15 */
   staleAfter: z.union([z.number().int().min(1).max(3650), z.literal("never")]).optional(),
+  /** Exams (ids of markers and events) you said need no work: they aren't brought up as having none linked (exam-work.ts) */
+  noExamWork: z.array(z.string()).optional(),
   /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */

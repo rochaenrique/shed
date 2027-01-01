@@ -85,6 +85,7 @@ export const COMMANDS: Command[] = [
   { id: "list-add-range", title: "New date range for a routine", group: "Do", keywords: "add create follow dates trip" },
   { id: "list-edit", title: "Edit the listed item", group: "Do", keywords: "list open selected event marker routine" },
   { id: "list-delete", removes: true, title: "Delete the listed item", group: "Do", keywords: "remove selected event marker routine list" },
+  { id: "list-pick-all", title: "Pick every listed item, to edit them together", group: "Do", keywords: "list select all several many bulk multiple found events markers routines archived" },
   { id: "list-show", title: "Show the listed item on the calendar", group: "Go to", keywords: "event marker routine week dates open" },
   { id: "list-text", title: "View the list as text (or back)", group: "Do", keywords: "events markers changes edit text toggle" },
   // the dates Review covers (review-view.tsx)
@@ -349,6 +350,10 @@ export const COMMANDS: Command[] = [
   { id: "marks-off", title: "Stop showing every block", group: "Do", keywords: "marks marked blocks highlight off clear" },
   { id: "marks-follow-on", title: "Marked blocks follow selection: on", group: "Do", keywords: "every block of the task highlight select" },
   { id: "marks-follow-off", title: "Marked blocks follow selection: off", group: "Do", keywords: "every block of the task highlight stay select" },
+  { id: "exam-link", title: "Link work to the next exam…", group: "Do", keywords: "study task due before test final deadline" },
+  { id: "exam-none", title: "The next exam needs no work linked", group: "Do", keywords: "test final dismiss reminder" },
+  { id: "exam-work-on", title: "Remind me of exams with no work linked: on", group: "Do", keywords: "today study test final" },
+  { id: "exam-work-off", title: "Remind me of exams with no work linked: off", group: "Do", keywords: "today study test final hide" },
   { id: "reminders-completed-on", title: "Show completed reminders: on", group: "Do", keywords: "today checklist ticked checked done list" },
   { id: "reminders-completed-off", title: "Show completed reminders: off", group: "Do", keywords: "today checklist ticked checked done hide list" },
   { id: "results-clear", removes: true, title: "Clear earlier days' results (what wasn't done stays planned)", group: "Do", keywords: "missed yesterday skip not done result", },

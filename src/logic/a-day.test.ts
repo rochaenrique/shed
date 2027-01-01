@@ -49,7 +49,7 @@ it("goes through a morning by commands and reads every view, with no page", { ti
         "events": "5 events",
         "focus": "nothing left to do",
         "graph": "6 tasks, 0 links",
-        "keys": "506 actions with keys",
+        "keys": "511 actions with keys",
         "markers": "0 markers, 1 changes, 1 days off",
         "places": "0 places, 0 ways between them",
         "plan-settings": "ends 2026-12-27, 4 things to say of it",
