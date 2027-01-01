@@ -11,6 +11,7 @@ import type { Update } from "@/logic/session";
 import { paceLine, paceSpeeds, type Switch } from "@/logic/switches";
 import type { TaskInfo } from "@/logic/task-info";
 import { Behind, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
+import { Lit } from "./lit";
 import { TaskName } from "./task-name";
 import { useSwitch } from "./use-stores";
 
@@ -204,8 +205,8 @@ export function PaceSection({ s, inputs, log, update, info, onOpen }: { s: Shown
       ) : (
         <Table label="Pace" head={["Project or task", "Against its time"]}>
           {rows.map((r) => (
-            <NumberRow key={r.id} id={`pace:${r.id}`} s={s} name={<><span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: r.color }} />{r.name}</>} cells={[<span key="s" className={cn(r.pace.state === "behind" && "text-amber-300")}>{r.pace.short || "no length"}</span>]}>
-              <tr>
+            <NumberRow key={r.id} id={`pace:${r.id}`} s={s} name={<><span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: r.color }} /><Lit text={r.name} /></>} cells={[<span key="s" className={cn(r.pace.state === "behind" && "text-amber-300")}>{r.pace.short || "no length"}</span>]}>
+              <tr data-has-found>
                 <td colSpan={9} className="py-1 pl-4.5">
                   <div className="border-l border-border pl-2">
                     <PaceBody pace={r.pace} color={r.color} log={log} update={update} />
@@ -213,7 +214,7 @@ export function PaceSection({ s, inputs, log, update, info, onOpen }: { s: Shown
                 </td>
               </tr>
               {(r.pace.group ? r.pace.tasks : [{ id: r.id, name: r.name, short: r.pace.short }]).map((t) => (
-                <Behind key={t.id}>
+                <Behind key={t.id} of={{ workId: t.id, name: t.name }}>
                   <span className="min-w-0 flex-1 basis-40">
                     <TaskName info={info(t.id, t.name)} onOpen={onOpen && (() => onOpen(t.id))} />
                   </span>

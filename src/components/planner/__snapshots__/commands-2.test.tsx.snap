@@ -543,6 +543,15 @@ exports[`what each command does > replan 1`] = `
 ]
 `;
 
+exports[`what each command does > review-areas 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Count each repeating task's hours, and those of what an event makes, in the area they belo”"",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","Pace","If events gave way","When there is time ahead"]",
+]
+`;
+
 exports[`what each command does > review-copy 1`] = `
 [
   "app.layout.now: "plan" → "review"",

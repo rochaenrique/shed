@@ -117,9 +117,14 @@ describe("Find in Review", () => {
     const box = screen.getByLabelText("Find in this view");
     fireEvent.change(box, { target: { value: "call" } });
     const at = () => document.querySelector("[data-find-current]")?.textContent;
-    await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 2"));
+    await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 3"));
     expect(screen.queryByText("Water plants")).toBeNull();
+    // the first is among what holds work up, its row opened; then the inbox and the backlog
     expect(at()).toContain("Call the bank");
+    const inHolding = () => !!document.querySelector("[data-find-current]")?.closest('[data-catchup="holding"]');
+    expect(inHolding()).toBe(true);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect([at()?.includes("Call the bank"), inHolding()]).toEqual([true, false]);
     fireEvent.keyDown(box, { key: "Enter" });
     expect(at()).toContain("Call grandma");
     fireEvent.keyDown(box, { key: "Enter" });

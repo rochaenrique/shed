@@ -18,7 +18,7 @@ test("Review lists what nobody touched, readable on a narrow screen, and Archive
   await page.keyboard.press("Enter");
   const list = page.locator('[data-catchup="stale"]');
   await expect(list).toBeInViewport();
-  const row = list.locator("[data-found]", { hasText: "Sell the old bike" });
+  const row = list.locator("[data-row-of]", { hasText: "Sell the old bike" });
   await expect(row).toContainText("untouched for 27 days");
   // the name on a line or two, not a letter on each
   expect((await row.boundingBox())!.height).toBeLessThan(90);

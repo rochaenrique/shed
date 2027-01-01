@@ -2,6 +2,7 @@ import { EXAMPLES } from "@/core/examples";
 import { REVIEW_PRESETS } from "@/core/review";
 import { kept, onDesktop, sendCommand } from "./device";
 import { PRESETS } from "./rhythm";
+import { sectionWords } from "./review-sections";
 import { VIEWS } from "./dock";
 
 // more words each view is found by
@@ -92,20 +93,20 @@ export const COMMANDS: Command[] = [
   { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
-  { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
-  { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: "sort triage undecided later" },
-  { id: "review-backlog", title: "Review: the backlog", group: "Go to", keywords: "someday later ideas parked look through open list" },
+  { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: sectionWords("overdue") },
+  { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: sectionWords("inbox") },
+  { id: "review-backlog", title: "Review: the backlog", group: "Go to", keywords: sectionWords("backlog") },
   { id: "backlog-looked", title: "Looked through the backlog", group: "Do", keywords: "review someday later seen mark done today" },
-  { id: "review-summary", title: "Review: the summary", group: "Go to", keywords: "insights paragraph week stats how did it go" },
+  { id: "review-summary", title: "Review: the summary", group: "Go to", keywords: sectionWords("summary") },
   { id: "review-copy", title: "Review: copy the summary", group: "Do", keywords: "clipboard paragraph week share insights" },
-  { id: "review-where", title: "Review: where my time went", group: "Go to", keywords: "insights hours project share events stats logged" },
-  { id: "review-kept", title: "Review: how much of the plan was kept", group: "Go to", keywords: "insights done as planned skipped moved re-plan changed stats" },
-  { id: "review-stages", title: "Review: where the hours ahead go", group: "Go to", keywords: "insights capacity stages routine events fixed deadline free bottleneck full days" },
-  { id: "review-free", title: "Review: room before deadlines", group: "Go to", keywords: "insights free hours exam tight critical left" },
-  { id: "review-off", title: "Review: what if I take it off?", group: "Go to", keywords: "time off free day today tomorrow weekend rest holiday fits" },
+  { id: "review-where", title: "Review: where my time went", group: "Go to", keywords: sectionWords("where") },
+  { id: "review-kept", title: "Review: how much of the plan was kept", group: "Go to", keywords: sectionWords("kept") },
+  { id: "review-stages", title: "Review: where the hours ahead go", group: "Go to", keywords: sectionWords("stages") },
+  { id: "review-free", title: "Review: room before deadlines", group: "Go to", keywords: sectionWords("free") },
+  { id: "review-off", title: "Review: what if I take it off?", group: "Go to", keywords: sectionWords("off") },
   // review-gives.tsx: the ones below Configure act on the event last used in its list
-  { id: "review-pace", title: "Review: pace", group: "Go to", keywords: "insights speed ahead behind checklist bar marked project graph" },
-  { id: "review-give", title: "Review: if events gave way", group: "Go to", keywords: "time events can give skip shorter gym meals more free" },
+  { id: "review-pace", title: "Review: pace", group: "Go to", keywords: sectionWords("pace") },
+  { id: "review-give", title: "Review: if events gave way", group: "Go to", keywords: sectionWords("give") },
   { id: "give-configure", title: "Events that can give time: configure", group: "Go to", keywords: "review skip shorter minimum order gym meals" },
   { id: "give-never", title: "Events that can give time: this one never gives", group: "Do", keywords: "review keep fixed" },
   { id: "give-shorter", title: "Events that can give time: this one can be shorter", group: "Do", keywords: "review minimum length meal shower" },
@@ -438,19 +439,27 @@ export const COMMANDS: Command[] = [
   { id: "timer-number-day", title: "Timer's large number: the whole day's", group: "Do", keywords: "small window left worked hours today show" },
   { id: "timer-number-next", title: "Timer's large number: the next one round (left, worked, the day's)", group: "Do", keywords: "small window switch turn show" },
   // the rest of Review as insight (insights-more.ts)
-  { id: "review-ahead", title: "Review: when there is time ahead", group: "Go to", keywords: "insights unplanned weeks full days morning afternoon evening strip" },
-  { id: "review-load", title: "Review: when the work happens", group: "Go to", keywords: "insights heatmap hours of the day late nights peak break stretch busiest focus" },
-  { id: "review-holding", title: "Review: what holds work up", group: "Go to", keywords: "insights blocked waiting chain at risk drifting postponed inbox" },
-  { id: "review-more", title: "Review: where more time could come from", group: "Go to", keywords: "insights find hours buffer range least suggestions" },
-  { id: "review-routine", title: "Review: how the routine holds", group: "Go to", keywords: "insights events moved cancelled shorter changed often accurate" },
-  { id: "review-habits", title: "Review: what gets done, and what gets skipped", group: "Go to", keywords: "insights patterns weekday length time project ticking late" },
-  { id: "review-estimates", title: "Review: estimates and pace", group: "Go to", keywords: "insights forecast finish accuracy last minute capacity worked" },
-  { id: "review-upkeep", title: "Review: keeping the plan up", group: "Go to", keywords: "insights accepted re-plans times inbox flow" },
+  { id: "review-ahead", title: "Review: when there is time ahead", group: "Go to", keywords: sectionWords("ahead") },
+  { id: "review-load", title: "Review: when the work happens", group: "Go to", keywords: sectionWords("load") },
+  { id: "review-holding", title: "Review: what holds work up", group: "Go to", keywords: sectionWords("holding") },
+  { id: "review-more", title: "Review: where more time could come from", group: "Go to", keywords: sectionWords("more") },
+  { id: "review-routine", title: "Review: how the routine holds", group: "Go to", keywords: sectionWords("routine") },
+  { id: "review-habits", title: "Review: what gets done, and what gets skipped", group: "Go to", keywords: sectionWords("habits") },
+  { id: "review-estimates", title: "Review: estimates and pace", group: "Go to", keywords: sectionWords("estimates") },
+  { id: "review-upkeep", title: "Review: keeping the plan up", group: "Go to", keywords: sectionWords("upkeep") },
   // open tasks nobody touched for a while (core/stale.ts)
-  { id: "review-stale", title: "Review: going stale", group: "Go to", keywords: "untouched forgotten old tasks archive keep done list" },
+  { id: "review-stale", title: "Review: going stale", group: "Go to", keywords: sectionWords("stale") },
   { id: "task-keep", title: "Keep the task: it isn't stale", group: "Do", keywords: "untouched days again reset still wanted review", arg: "keep" },
   { id: "task-let-go", title: "Drop the task and archive it", group: "Do", keywords: "stale give up let go cancel untouched", arg: "let go of" },
   { id: "stale-after", title: "List untouched tasks as going stale after… (days, or never)", group: "Do", keywords: "setting old forgotten remind" },
+  // the sections of Review that had none (review-sections.ts)
+  { id: "review-pick", title: "Review: pick a time", group: "Go to", keywords: sectionWords("pick") },
+  { id: "review-after-end", title: "Review: what comes after the plan ends", group: "Go to", keywords: sectionWords("after-end") },
+  { id: "review-by-routine", title: "Review: hours by routine", group: "Go to", keywords: sectionWords("by-routine") },
+  { id: "review-areas", title: "Review: planned vs done, by area", group: "Go to", keywords: sectionWords("areas") },
+  { id: "review-done", title: "Review: what was done", group: "Go to", keywords: sectionWords("done") },
+  { id: "review-checklist", title: "Review: the checklist's streaks", group: "Go to", keywords: sectionWords("checklist") },
+  { id: "review-next", title: "Review: coming up", group: "Go to", keywords: sectionWords("next") },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

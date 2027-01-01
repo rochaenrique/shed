@@ -394,10 +394,18 @@ export function Planner() {
     showView("review");
     // once Review is drawn: on a busy computer that takes longer than any fixed wait. A part that isn't there (nothing overdue): its top
     const from = performance.now();
+    let cleared = false;
     const go = () => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
       const shown = !!view?.getClientRects().length;
-      const at = shown ? view!.querySelector<HTMLElement>(`[data-catchup="${part}"]`) : null;
+      // a search there may have left the part out
+      if (shown && !cleared) {
+        cleared = true;
+        findInView("review", "clear");
+        return void setTimeout(go, 40);
+      }
+      const found = shown ? view!.querySelector<HTMLElement>(`[data-catchup="${part}"]`) : null;
+      const at = found?.getClientRects().length ? found : null;
       const waited = performance.now() - from;
       if (!at && waited < (shown ? 500 : 5000)) return void setTimeout(go, 40);
       const el = at ?? view;

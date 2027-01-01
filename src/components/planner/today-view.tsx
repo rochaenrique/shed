@@ -830,7 +830,7 @@ export function TodayView({
         )}
         {rows.map((r, i) =>
           !visible(i) ? null : inSlot(r) ? (
-            <div key={`sel-${r.kind}-${r.start}-${i}`} data-slot-selected className="relative scroll-mt-24 rounded-md ring-2 ring-sky-400/80">
+            <div key={`sel-${r.kind}-${r.start}-${i}`} data-slot-selected className="relative scroll-mt-24 rounded-md ring-1 ring-sky-400">
               {renderRow(r, i, i === nowIndex)}
               <span className="pointer-events-none absolute inset-0 rounded-md bg-sky-400/10" />
             </div>
@@ -1704,7 +1704,7 @@ function AgendaItem(p: {
             "group/row relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
             r.past && "opacity-60",
             r.now && "ring-1 ring-emerald-400/60",
-            p.selected && "ring-1 ring-sky-400/70",
+            p.selected && "ring-1 ring-sky-400",
             p.alongside && "border-l-2",
             (p.link === "first" || p.link === "middle") && "rounded-b-none",
             (p.link === "last" || p.link === "middle") && "-mt-1 rounded-t-none",
@@ -1797,11 +1797,12 @@ function AgendaItem(p: {
           p.during?.nested && "pl-6",
           (p.link === "first" || p.link === "middle") && "rounded-b-none",
           (p.link === "last" || p.link === "middle") && "-mt-1 rounded-t-none",
-          r.now && !status ? "border-emerald-400/60 bg-emerald-400/5" : "border-border/60",
+          // a background only ever says how far a task is
+          r.now && !status ? "border-emerald-400/60" : "border-border/60",
           r.past && !status && "border-amber-500/40",
           status === "skipped" && "opacity-60",
           r.kind === "logged" && "border-dashed",
-          p.selected && "border-sky-400/70 ring-1 ring-sky-400/50",
+          p.selected && "border-sky-400",
           p.flash && "border-sky-400 bg-sky-400/10 ring-2 ring-sky-400/70",
           p.mark === "on" && MARKED,
           p.mark === "off" && (p.selected ? FADED_SELECTED : FADED),

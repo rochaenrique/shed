@@ -232,6 +232,20 @@ select option:disabled {
   outline-offset: 0;
   scroll-margin: 4.5rem 1rem;
 }
+/* Review: clear of its search box; in a section found only by rows in it, what is no such row goes (review-insights.tsx) */
+[data-testid="review-view"] [data-catchup] {
+  scroll-margin-top: 3.5rem;
+}
+[data-review-section]:focus:not([data-find-current]) {
+  outline: none;
+}
+[data-review-section][data-find-current] {
+  outline-offset: 6px;
+}
+[data-only-found] > :not(h3, [data-found], :has([data-found], [data-has-found])),
+[data-only-found] tbody > tr:not([data-has-found]) {
+  display: none;
+}
 
 [data-area]:focus {
   outline: none;

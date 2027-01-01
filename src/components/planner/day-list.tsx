@@ -252,9 +252,10 @@ export function ListDay(p: ListProps) {
       className={cn(
         done.className,
         "group/row relative flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-border/60 px-2 py-1.5 text-sm",
-        i === 0 && !waiting && "border-emerald-400/60 bg-emerald-400/5",
         waiting && "opacity-60",
-        t.workId === selected && "border-sky-400/70 ring-1 ring-sky-400/50",
+        // the first stands apart under its own heading; a background only ever says how far a task is
+        i === 0 && !waiting && v.rows.length > 1 && "mb-2",
+        t.workId === selected && "border-sky-400",
         drag && drag.workId !== t.workId && drag.over === i && "border-dashed border-sky-400",
         p.rowClass?.(t.workId),
       )}
@@ -273,10 +274,8 @@ export function ListDay(p: ListProps) {
       <RowSays marks={far} />
       <span className="flex min-w-32 flex-1 flex-col gap-0.5">
         <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} />
-        {(t.why || how || rowNote(t, date)) && (
+        {(how || rowNote(t, date)) && (
           <span className="text-[11px] text-muted-foreground">
-            {t.why && !waiting && <span className="text-emerald-300/90">First: {t.why}</span>}
-            {t.why && !waiting && (how || rowNote(t, date)) && " · "}
             {how && (
               <span className="text-foreground/80 tabular-nums" title={how.title} data-testid="row-progress">
                 {how.text}
@@ -448,6 +447,12 @@ export function ListDay(p: ListProps) {
         )}
       </section>
 
+      {v.rows.length > 0 && (
+        <p className="-mb-1 text-xs text-emerald-300/90" data-testid="day-first">
+          <span className="font-medium tracking-wide uppercase">First</span>
+          {v.rows[0].why && <span className="text-muted-foreground"> · {v.rows[0].why}</span>}
+        </p>
+      )}
       {v.rows.length > 0 && (
         <ol
           ref={list}

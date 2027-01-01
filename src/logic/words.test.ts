@@ -12,6 +12,7 @@ it("“free time” is only ever the time you can take off", () => {
   const found = files("src").flatMap((f) => {
     // the words to find commands and settings by, and what the check of the free time is called
     if (/logic.(settings|commands)\.ts$/.test(f)) return texts(readFileSync(f, "utf8")).filter((l) => /(title|name): "[^"]*(free time|free hours|work window)/i.test(l));
+    if (/logic.review-sections\.ts$/.test(f)) return texts(readFileSync(f, "utf8")).filter((l) => /^\s*\["[^"]*", "[^"]*(free time|free hours|work window)/i.test(l));
     return texts(readFileSync(f, "utf8")).filter((l) => /\bfree (time|hours)\b|\bwork window\b/i.test(l)).map((l) => `${f}: ${l.trim()}`);
   });
   expect(found).toEqual([]);

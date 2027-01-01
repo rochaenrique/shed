@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The first task of a List day, and the selection** (DESIGN §8.9; 1 Jan 2027): the first task has a heading, "First · why", and a little room under it, with no green of its own: a background only ever says how far a task is. The selected row has one thin blue line, in a List day and in a Timeline day, where the block on now keeps a green border and "28m left" but no green background.
+- [ ] **Finding in Review** (DESIGN §8.5; 1 Jan 2027): the box at the top of Review (Ctrl+F goes to it) finds a section by its name or a word like it ("stale", "heatmap", "habits") and a task, project or event in any section, its rows open on it; the rest leaves the screen. Enter: the next match, or the keys on the only one; ↓ puts the keys on it; Esc empties it. Every section has a command.
 - [ ] **Going stale** (DESIGN §3.14; 31 Dec 2026): in Review, or Ctrl+K, "Review: going stale": the open tasks with no edit and no time logged for 15 days, each with Archive, Keep and Done; a line under the summary says how many. Settings, "List untouched tasks", has the days, or never. Taken: "Archive" drops it first (Undo brings it back whole); a part of a project has "Drop", as it leaves with its project; the backlog, what repeats, reminders and what starts or is fixed on a day to come aren't listed; skipping a task doesn't count as touching it.
 - [ ] **Review, the rest** (DESIGN §8.5; 31 Dec 2026): under what was there, eight more sections: when there is time ahead, when the work happens (squares by weekday and time), what holds work up, where more time could come from, how the routine holds, what gets done and what gets skipped, estimates and pace, keeping the plan up. Each has a command ("Review: …") and rows that open what is behind them; assistants get the same numbers. Adding a task like one you finished says what that one took. Taken: "what gets skipped" says nothing before 15 days with an accepted plan, so pick "Last 4 weeks"; the pace is that of the last two weeks.
 - [ ] **The small ones** (31 Dec 2026). *Quick add* (Ctrl+K, Ctrl+Enter): it stays open for the next task; × on any value takes its words out; "this evening", "for 3 days", "about 1h-2h", "after class", "para el viernes"; with nothing typed, "Like" has your last five tasks; bigger buttons on a touch screen. *Dates* of events, markers and changes take a name ("day before Exam") and say they won't follow it. *Another room for one day*: click the class in Calendar, "this one" or "from here on". *Pick a time*: a length for each pick. *Ctrl+K lines*: "no class next friday", "in 3 days". *Weekly routine*: after dragging a new time you type its name at once; Enter adds, Esc drops. *Tasks*: a long name takes a second line. *Tour*: a step for the lists. Fixed on the way: at phone width a fifth tab made every view wider than the screen. "Dragging a flight did nothing" was no bug: only planned work can be dragged, an event is moved by clicking it, "Another day".
@@ -94,6 +96,34 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
+## The timer: how long ago, and when it ends (user, 1 Jan 2027; to interview)
+
+**1. "I started X minutes ago".** The ask: when setting the timer right, say how long ago it began, not only at what time, which is easier.
+- **Today** (checked in the code): it can be typed already, and nothing says so. In "Not the right time?", "I began at" reads `20m`, `20` or `20m ago` as that long ago, besides `9:50` (`readMoment`, `logic/timer-fix.ts`), and shows the result before it is kept; the field only shows "9:50" as its example. The +5m … buttons there also move the start back while there was no pause.
+- **Agreed:** minutes ago should be as easy as the clock time.
+- **Done when:** someone who never saw it finds it without being told: for instance one press on "10m ago", "20m ago", "30m ago", or a number in a field called "minutes ago", with what it comes to ("Began at 09:50. 1h → 1h10") before it is kept.
+- **Questions:** (1) Buttons for 5, 10, 15 and 30 minutes, a field, or both? (recommended: both, in the same row as the time) (2) Also at the moment of starting, as "Start, 10m ago"? (recommended: yes, as a small choice beside Start and a command) (3) The same for "I stopped" and "I had a break"? (recommended: yes) (4) Do you think in minutes ago or in the time it was? Always the same one?
+
+**2. When it will end.** The ask: see "this ends at 10:30" on the timer, perhaps on hover; told, without being too much.
+- **Today** (checked in the code): a pomodoro says "Ends at 10:30", and a block of a Timeline day "until 10:30". The timer of a List day says what is left or worked and never a clock time.
+- **Done when:** with the timer on, the time it ends is one look or one hover away, in its card and in the small window; it moves on while paused, and isn't said for a task with no length.
+- **Questions:** (1) The end of what: this task's time today, or the whole day's hours? (recommended: the one the large number is of) (2) Always there in small letters, or on hover? (recommended: small and always in the card, on hover in the small window) (3) For the other rows too ("this one would be over at 11:45")? (recommended: on hover only) (4) With breaks in a pomodoro counted? (recommended: yes)
+
+---
+
+## Simpler: less text and fewer buttons in the whole app (user, 1 Jan 2027; important, to interview)
+
+**The ask:** it is very useful and no edge is missing, and it looks good, but there is text and there are buttons everywhere: it isn't simple. Clean up the entire app.
+
+- **Today** (looked at in the example plan, 1 Jan 2027): one row of a List day has eight buttons, and over the list are four buttons, a sort, two switches and a line of text; Review has up to 27 sections; the bar at the bottom says seven things at once. Every one of them has a command already, so taking a button off the screen takes nothing away from the keyboard.
+- **Rule that stays:** nothing is removed or hidden without asking, saying what is lost (AGENTS.md).
+- **How it could go:** one view at a time, the most used first: count what is on the screen, say for each thing *always*, *on hover or selection*, *in a menu*, or *only a command*; two sketches to choose from; build; a week of use; then the next view. Explanations move to hover, or show only the first times.
+- **Devil's advocate:** hover hides things from touch and from who is new; a menu adds a press to what is done twenty times a day. What is used the most must not get slower.
+- **Done when**, for each view: at rest it shows at most half of the buttons and words it had, counted before and after; the five things the user does most there take no more presses than before; nothing was lost (each has a command and a place).
+- **Questions:** (1) Which view bothers you most? (recommended: Today first) (2) On a List day's row, which of done, start, Did…, finish, time, not now, up and down do you press in a day? The others would show on the selected row or on hover. (3) One "simple" look for everyone, or a switch with today's full one? (recommended: one look; two would have to be kept) (4) Are the lines that explain things still read by you? (recommended: hover only) (5) May buttons that are also keys go from sight once the key is known? (6) An app whose calm you like, to measure against? (7) Could Review keep only the sections with something to say? (recommended: yes, the others under "12 with nothing to say")
+
+---
+
 ## Progress you mark yourself: what is left (user, 31 Dec 2026)
 
 Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.12). Principle: simple by default, more within reach and never in the way.
@@ -144,6 +174,55 @@ Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.1
 **Done when:** with Anki open, a linked task shows its counts without typing; the proposal's hours are the cards left at the user's own pace, checked by a test with a recorded answer; with Anki closed it says so and nothing changes; and nothing is ever written to Anki.
 
 **To decide:** 1. one deck per project, or per task (recommended: per project, a task may choose another). 2. Reviews as one daily task for all decks, or per subject (recommended: per subject while an exam is ahead). 3. Whether time in Anki is logged in shed by itself (recommended: offered, never by itself). 4. Whether the new cards a day are also set in Anki (recommended: no, shed says the number).
+
+---
+
+## Classes, review and flashcards: a whole study routine from one sentence (user idea, 1 Jan 2027; to interview, not to build yet)
+
+**The use case, as the user told it.** Many classes a week. After each class of a subject: review it before the next one (Tuesday's by Thursday, Thursday's by Tuesday), wherever and whenever. *This works today*, set once in Routine. Then it grows:
+1. Some classes teach with slides, others are problems. How far the slides got should be kept somewhere that lasts across the classes: in the class's project, or as a bar that is the same one in every task made.
+2. Flashcards too, which matter less than the review and only until the next exam (its date, or at least its week, is known). So each class makes three things: **review the class** (before the next one), **write its flashcards** (not before the next class: they may pile up), **review the flashcards**.
+3. Reviewing cards is only worth it once enough are written, else it is writing them again; and then it should go on a little all the time. "Once 20% of all the cards and 50% of this week's are written, review them."
+4. The cards, not the hours, are then how far it is. With Anki, how many there are and how long a review takes.
+
+**What it is for:** most of it can nearly be made by hand today, and the hours are small, so a person may plan it in their head as well. It is worth building only if saying it is *easier than that thought*: "this class goes by flashcards, twice a week, in this app", and everything is planned properly.
+
+**Today** (read in the code, 1 Jan 2027; not tried out as a whole):
+- An event, or a rule for a kind of class in a series, makes any number of tasks each time, due by the next class or the next one of a kind in the same project (`generates`, `until: { kind }`). So "due by the next exam" should already work when the exam is an *event* of that kind in the project; an exam that is a marker isn't looked at.
+- One task can wait for a part of another or of a group, in time only: "after 20% of Write flashcards" becomes hours (`afterPart`, DESIGN §3.6). Marks never move the plan, on purpose: nobody can know on what day a slide will be reached, so the planner can't place what waits for it.
+- What a class makes goes into its project, not into a group of its own, so "all the flashcard writing" is nothing to wait for by itself.
+- A bar carries on through the occurrences of a *repeating* task. Whether it does through what a class makes: to check.
+- Weekly hours, and the counts from Anki: the first is there, the second is an idea below ("Anki").
+
+**What is missing:** (a) waiting for what is marked, not only for time; (b) a group that what a class makes goes into; (c) two conditions at once, of everything and of this week's; (d) a bar shared by what the classes make; (e) one place to say all of it in a sentence, with what it will make shown before a yes.
+
+**An idea for (a), to argue about:** the wait stays in time for the planner (20% of the writing's hours), and the marks correct it: with 20% of the cards marked sooner it may start sooner, and with the time gone but the cards not there, shed says so and asks. Nothing waits on a day nobody can know.
+
+**Devil's advocate:**
+- Three tasks for each class, five classes, twice a week: 30 tasks a week to tick. The list could become the work. Perhaps writing is one task a subject, with a bar, that grows with each class.
+- Anki decides what is due each day; shed deciding when reviewing may start could fight it. A short daily review from the first card on may simply be better, and needs no condition.
+- A review that waits for the writing, when the writing is what gets put off, is a review that never happens before the exam.
+- A template for one way of studying is worth little to who studies otherwise. What of it is general: "do this after every class", "this waits for enough of that".
+
+**Could be built in steps, each useful alone:** 1. a group for what a class makes, and a bar shared by it. 2. Waiting for marks as above. 3. "Set up a class": a few questions, and everything it would make shown with its hours a week before a yes. 4. Anki.
+
+**Done when** (to agree in the interview): a new class with review, cards and an exam is set up in under a minute without opening Routine; what it makes is shown before it is made; no class is left unreviewed before the next; and after two weeks the user hasn't taken it apart by hand.
+
+**Interview questions** (the user answers later):
+1. Take one real subject: what did you do after its last three classes, and what did you mean to do and didn't?
+2. Is the trouble *remembering* to do it, *finding time* for it, or *knowing where you were*? Which costs the most today?
+3. How long do a class's review and its cards take, and how many cards come of one class?
+4. Writing cards: in the same sitting as the review, or another day? If it is the same, is it one task with two items? (recommended: start from one)
+5. Cards that pile up: would you rather see five tasks, one a class, or one task "Flashcards of Calculus, 3 classes to go"? (recommended: one)
+6. What goes wrong if you begin reviewing with too few cards? Where does 20% come from, and 50% of the week's? Would "after the first two classes' cards" do? (recommended: one simple condition)
+7. Should reviewing cards be a little every day whatever is planned, or a weekly amount shed places? (recommended: daily and short, as Anki wants)
+8. When the writing falls behind and the exam comes near, what goes first: writing what is missing, or reviewing what there is? From how many days before?
+9. Classes of problems: do they make cards too, or a task of exercises?
+10. An exam covers which classes? All since the last exam, or chosen?
+11. Where should "I stopped at slide 30" be: in the project, or the same bar in each task made? (recommended: in the project, shown in each)
+12. Which of it would you use *without* Anki linked?
+13. Where would you look for it: in the class's panel, in Ctrl+K ("Set up a class"), or as a sentence to an assistant?
+14. What would make you turn it off after a week?
 
 ---
 
@@ -267,16 +346,7 @@ All the questions first asked are answered in Review (DESIGN §8.5, the last eig
 - **Commutes against what was logged around them**, and reminders ticked late (their streaks are in Review already).
 - **"At most N hours of work" as a place to find time:** what such a limit costs isn't worked out apart from the rest.
 - **The part of each day's plan that was done, as a line.** The numbers by day are in "How much of the plan was kept".
-- **Fewer tables:** eight sections is a lot. To decide after some use: fold them, or keep only those with something to say.
-
-### Finding a section in Review (user, 31 Dec 2026)
-
-**The ask:** Review's search finds only tasks. It should find its sections too, much as the search in Settings finds settings.
-
-- **Today** (checked in the code): Ctrl+F in Review (`useViewFind` in `review-view.tsx`) filters four lists by task name or project: Inbox, Backlog, Going stale and Done. Every other section stays on screen whatever is typed, and a section's title is never a match. In Ctrl+K, most sections have a "Review: …" command; "Planned vs done, by area", "Done", "Checklist" and "Coming up" have none.
-- **Agreed:** it works sort of like searching settings (`logic/settings.ts`, `setting.tsx`): a section is found by its title and by words that mean the same ("late", "habits", "heatmap"), the letters that match light up, and the sections that don't match leave the screen while something is typed.
-- **Done when:** in Review, Ctrl+F and "stale" leaves Going stale, and "routine" leaves How the routine holds; Enter goes to the section with the keys on it; a task's name still finds the task, in its section; clearing the search brings everything back; nonsense says that nothing was found; every section has a command, found from Ctrl+K by the same words.
-- **To decide:** (1) a section found by its title shows all its rows, not only those with the word (recommended: yes); (2) whether a task inside the tables is found too, such as one under "What holds work up", with its row opened (recommended: yes); (3) whether the search box is always at the top, as in Settings, or only comes with Ctrl+F (recommended: always, as Review is long now).
+- **Fewer tables:** eight sections is a lot. To decide after some use: fold them, or keep only those with something to say (see "Simpler").
 
 ## Pomodoro: later ideas (user wish, 14 Dec 2026)
 

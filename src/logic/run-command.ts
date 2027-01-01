@@ -50,7 +50,7 @@ import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
 import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, numberDay, numberLeft, smallWindow, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
-import { MORE_PARTS, type MorePart } from "./insights-more";
+import { REVIEW_SECTIONS, type ReviewSection } from "./review-sections";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
 
 /**
@@ -61,7 +61,7 @@ import { showing, showMode, showPomodoro, shows, showView } from "./views";
  */
 
 /** The parts of Review a command or the status bar opens it at. */
-export type ReviewPart = "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "pace" | "give" | "stale" | MorePart;
+export type ReviewPart = "behind" | ReviewSection;
 /** What can be asked of the list of what events may give (review-gives.tsx), on the row last used in it. */
 export type GiveAsk = "configure" | "never" | "shorter" | "skip" | "up" | "down" | "category";
 /** The views with dates to go through, and what one is asked for. */
@@ -347,7 +347,7 @@ const lists: Record<string, Run> = {
 };
 
 const review: Record<string, Run> = {
-  ...each(["review-overdue", "review-inbox", "review-summary", "review-where", "review-kept", "review-stages", "review-free", "review-off", "review-pace", "review-give", "review-stale", ...MORE_PARTS.map((p) => `review-${p}`)], ({ screen }, id) => screen.openReview(rest(id, "review-"))),
+  ...each(REVIEW_SECTIONS.map(([p]) => `review-${p}`), ({ screen }, id) => screen.openReview(rest(id, "review-"))),
   "review-backlog"({ screen, planId }) {
     screen.openReview("backlog");
     setBacklogLooked(planId, todayISO());

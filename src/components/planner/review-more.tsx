@@ -5,6 +5,7 @@ import { moreShown, type MoreGrid } from "@/logic/insights-more";
 import type { TaskInfo } from "@/logic/task-info";
 import { cn } from "@/lib/utils";
 import { Behind, Dot, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
+import { Lit } from "./lit";
 import { TaskName } from "./task-name";
 
 /**
@@ -28,9 +29,9 @@ export function MoreSections({ s, info, onOpen }: { s: Shown; info: (id: string,
       {m.tables.map((t) => (
         <Table key={t.label} label={t.label} head={t.head}>
           {t.rows.map((r) => (
-            <NumberRow key={r.id} id={r.id} s={s} name={<>{r.color && <Dot color={r.color} />}{r.name}</>} below={r.below} cells={r.cells}>
+            <NumberRow key={r.id} id={r.id} s={s} name={<>{r.color && <Dot color={r.color} />}<Lit text={r.name} /></>} below={r.below} cells={r.cells}>
               {r.behind.map((b) => (
-                <Behind key={b.key}>
+                <Behind key={b.key} of={b.workId ? { workId: b.workId, name: b.name } : undefined}>
                   <span className="min-w-0 flex-1 basis-40 break-words">{b.workId ? <TaskName info={info(b.workId, b.name)} onOpen={onOpen && (() => onOpen(b.workId!))} /> : b.name}</span>
                   <Note>{b.text}</Note>
                 </Behind>

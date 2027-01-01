@@ -34,7 +34,7 @@ function View() {
   );
 }
 const section = () => screen.getByRole("heading", { name: /^Going stale/ }).closest("section")!;
-const press = (task: string, button: string) => act(() => void fireEvent.click(within(within(section()).getByText(task).closest<HTMLElement>("[data-found]")!).getByRole("button", { name: button })));
+const press = (task: string, button: string) => act(() => void fireEvent.click(within(within(section()).getByText(task).closest<HTMLElement>("[data-row-of]")!).getByRole("button", { name: button })));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

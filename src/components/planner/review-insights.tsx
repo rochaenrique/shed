@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronRight, Copy } from "lucide-react";
-import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ISODate } from "@/core/dates";
 import type { Insights, TaskHours } from "@/core/insights";
@@ -9,8 +9,11 @@ import { fmtH, fmtLogged } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
 import { reviewMore } from "@/logic/insights-more";
+import type { Named, ReviewFound } from "@/logic/review-find";
+import type { ReviewSection } from "@/logic/review-sections";
 import { reviewStale } from "@/logic/stale";
 import { toggleReviewTogether } from "@/logic/review-together";
+import { Lit } from "./lit";
 import { Asleep } from "./selection-slot";
 import type { TaskInfo } from "@/logic/task-info";
 import { TaskName } from "./task-name";
@@ -21,13 +24,47 @@ import { useNow, useToday } from "./use-now";
  * kept and the room before deadlines. Every number is a row that opens the tasks or days behind it, and the
  * summary's numbers open those rows. A bar always has its numbers beside it as text.
  */
-export function Section({ title, part, list = true, children }: { title: string; /** where the commands scroll to */ part?: string; /** its rows are its children (else it holds lists of its own) */ list?: boolean; children: ReactNode }) {
+export function Section({ title, part, list = true, children }: { title: string; /** where the commands scroll to, and what the search finds it as (logic/review-sections.ts) */ part: ReviewSection; /** its rows are its children (else it holds lists of its own) */ list?: boolean; children: ReactNode }) {
   return (
-    <section className="flex scroll-mt-2 flex-col gap-1.5" data-keylist={list ? true : undefined} data-catchup={part}>
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+    <Part part={part} list={list}>
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <Lit text={title} />
+      </h3>
       {children}
+    </Part>
+  );
+}
+
+/** What Review's search leaves (logic/review-find.ts); null: nothing is searched. */
+export const Searched = createContext<ReviewFound | null>(null);
+/** In a section found only by something in it, which shows just that. */
+const OnlyFound = createContext(false);
+/** In a row open for what was found behind it, which shows just that. */
+const OnlyBehind = createContext(false);
+
+/** A section as the search sees it: gone when nothing of it was found, a match itself when its name or its words were. `whole`: it can't show a part of itself. */
+export function Part({ part, list, whole = false, className, children }: { part: ReviewSection; list?: boolean; whole?: boolean; className?: string; children: ReactNode }) {
+  const found = useContext(Searched);
+  const by = found?.part(part);
+  if (found && !by) return null;
+  const only = by === "rows" && !whole;
+  return (
+    // the first match is one by name; globals.css hides what is no row of a section that shows only some
+    <section className={cn("flex flex-col gap-1.5 rounded-sm", className)} tabIndex={-1} data-review-section data-keylist={list ? true : undefined} data-catchup={part} data-found={by && !only ? (by === "words" ? "" : "ahead") : undefined} data-only-found={only || undefined}>
+      <OnlyFound value={only}>{children}</OnlyFound>
     </section>
   );
+}
+
+/** Whether a row stays, in a section that shows only what was found (`useRows()(id)`). */
+export function useRows() {
+  const found = useContext(Searched);
+  return (part: ReviewSection, id: string) => !found || found.part(part) !== "rows" || !!found.row(`${part}:${id}`);
+}
+/** Marks a row that is one thing as a match. */
+export function useHit() {
+  const found = useContext(Searched);
+  return (x: Named) => (found?.hit(x) ? "ahead" : undefined);
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
@@ -127,16 +164,28 @@ export function Table({ label, head, children }: { label: string; head: string[]
   );
 }
 
-/** A number that opens what's behind it: the whole row is the button. `children`: the rows it opens. */
+/** A number that opens what's behind it: the whole row is the button. The search opens it on what it found there. `children`: the rows it opens. */
 export function NumberRow({ id, s, name, below, cells, children }: { id: string; s: Shown; name: ReactNode; /** a bar, or a line of text, under the name */ below?: ReactNode; cells: ReactNode[]; children: ReactNode }) {
-  const open = s.open.has(id);
+  const found = useContext(Searched);
+  const onlyFound = useContext(OnlyFound);
+  const row = found?.row(id);
+  // opened by the search, until it is pressed
+  const [shut, setShut] = useState<ReviewFound | null>(null);
+  if (onlyFound && !row) return null;
+  const byFind = !!row?.behind && shut !== found;
+  const open = byFind || s.open.has(id);
+  const press = () => {
+    if (!row?.behind) return s.toggle(id);
+    setShut(byFind ? found : null);
+    if (byFind && s.open.has(id)) s.toggle(id);
+  };
   return (
     <>
-      <tr className="relative border-t border-border/40 align-top hover:bg-muted/40">
+      <tr className="relative border-t border-border/40 align-top hover:bg-muted/40" data-found={row?.own ? "ahead" : undefined} data-has-found={row ? true : undefined}>
         <td className="py-1">
-          <button type="button" data-insight={id} aria-expanded={open} onClick={() => s.toggle(id)} className="flex w-full items-center gap-1.5 text-left after:absolute after:inset-0">
+          <button type="button" data-insight={id} aria-expanded={open} onClick={press} className="flex w-full items-center gap-1.5 text-left after:absolute after:inset-0">
             <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
-            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">{name}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">{typeof name === "string" ? <Lit text={name} /> : name}</span>
           </button>
           {below && <div className="mt-1 pl-4.5 text-xs text-muted-foreground">{below}</div>}
         </td>
@@ -146,18 +195,25 @@ export function NumberRow({ id, s, name, below, cells, children }: { id: string;
           </td>
         ))}
       </tr>
-      {open && children}
+      {open && <OnlyBehind value={onlyFound && !!row?.behind && !row.own}>{children}</OnlyBehind>}
     </>
   );
 }
 
-export const Behind = ({ children }: { children: ReactNode }) => (
-  <tr>
-    <td colSpan={9} className="py-0.5 pl-4.5 text-sm">
-      <div className="flex flex-wrap items-baseline gap-x-2 border-l border-border pl-2">{children}</div>
-    </td>
-  </tr>
-);
+/** One thing behind a number. `of`: what it is, for the search to find. */
+export function Behind({ of, children }: { of?: Named; children: ReactNode }) {
+  const found = useContext(Searched);
+  const only = useContext(OnlyBehind);
+  const hit = !!of && !!found?.hit(of);
+  if (only && !hit) return null;
+  return (
+    <tr data-found={hit ? "ahead" : undefined} data-has-found={found ? true : undefined}>
+      <td colSpan={9} className="py-0.5 pl-4.5 text-sm">
+        <div className="flex flex-wrap items-baseline gap-x-2 border-l border-border pl-2">{children}</div>
+      </td>
+    </tr>
+  );
+}
 export const Note = ({ children }: { children: ReactNode }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
 
 interface Look {
@@ -167,7 +223,7 @@ interface Look {
 
 function Task({ t, look, children }: { t: Pick<TaskHours, "workId" | "name" | "gone">; look: Look; children: ReactNode }) {
   return (
-    <Behind>
+    <Behind of={{ workId: t.workId, name: t.name }}>
       <span className="min-w-0 flex-1 basis-40">
         <TaskName info={look.info(t.workId, t.name)} onOpen={look.onOpen && !t.gone ? () => look.onOpen!(t.workId) : undefined} />
       </span>
@@ -216,7 +272,7 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
           <Bar parts={w.parts} of={w.logged} />
           <Table label="Logged hours by project" head={["Project", "Logged", "Share"]}>
             {w.rows.map((r) => (
-              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtLogged(r.hours), r.share]}>
+              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} /><Lit text={r.name} /></>} cells={[fmtLogged(r.hours), r.share]}>
                 <Tasks tasks={r.tasks} look={look} />
                 {!r.id && !together && (
                   <Behind>
@@ -272,8 +328,10 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
             {w.events.map((e) => (
               <NumberRow key={e.category} id={`event:${e.category}`} s={s} name={e.category} cells={[fmtH(e.hours), fmtH(e.hours / w.days)]}>
                 {e.titles.map((t) => (
-                  <Behind key={t.title}>
-                    <span className="min-w-0 flex-1 basis-40 break-words">{t.title}</span>
+                  <Behind key={t.title} of={{ name: t.title }}>
+                    <span className="min-w-0 flex-1 basis-40 break-words">
+                      <Lit text={t.title} />
+                    </span>
                     <Note>
                       {fmtH(t.hours)} · {t.days} {t.days === 1 ? "day" : "days"}
                     </Note>
@@ -300,7 +358,7 @@ function Kept({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
           <Bar parts={k.parts} of={k.planned} />
           <Table label="Planned hours, and what became of them" head={[`Of ${fmtH(k.planned)} planned`, "Hours", "Share"]}>
             {k.kinds.map((d) => (
-              <NumberRow key={d.kind} id={`kept:${d.kind}`} s={s} name={<><Dot color={d.color} />{d.name}</>} cells={[fmtH(d.hours), d.share]}>
+              <NumberRow key={d.kind} id={`kept:${d.kind}`} s={s} name={<><Dot color={d.color} /><Lit text={d.name} /></>} cells={[fmtH(d.hours), d.share]}>
                 {d.hours >= 0.01 ? <Tasks tasks={d.tasks} look={look} /> : <Behind><Note>None.</Note></Behind>}
               </NumberRow>
             ))}
@@ -376,15 +434,17 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
             {st.stages.map((g) => (
               <Fragment key={g.key}>
                 {g.steps.map((t) => (
-                  <NumberRow key={t.key} id={`step:${t.key}`} s={s} name={<span className="text-muted-foreground">{t.name}</span>} cells={["", t.takes]}>
+                  <NumberRow key={t.key} id={`step:${t.key}`} s={s} name={<span className="text-muted-foreground"><Lit text={t.name} /></span>} cells={["", t.takes]}>
                     {t.parts.map((p) =>
                       p.workId ? (
                         <Task key={p.workId} t={{ workId: p.workId, name: p.name }} look={look}>
                           {p.text}
                         </Task>
                       ) : (
-                        <Behind key={p.name}>
-                          <span className="min-w-0 flex-1 basis-40 break-words">{p.name}</span>
+                        <Behind key={p.name} of={{ name: p.name }}>
+                          <span className="min-w-0 flex-1 basis-40 break-words">
+                            <Lit text={p.name} />
+                          </span>
                           <Note>{p.text}</Note>
                         </Behind>
                       ),
@@ -497,7 +557,7 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
             name={
               <>
                 <span className="first-letter:uppercase">{d.when}</span>
-                {d.exam !== undefined && <span className="text-muted-foreground">{d.exam}</span>}
+                {d.exam !== undefined && <span className="text-muted-foreground"><Lit text={d.exam} /></span>}
                 {d.critical && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The time before it is the fullest: the one the status bar names">critical</span>}
                 {!d.inRange && <span className="text-[11px] text-muted-foreground">outside these dates</span>}
               </>

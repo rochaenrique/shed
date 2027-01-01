@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { flushSync } from "react-dom";
 import { matchesFind } from "@/logic/find";
 import { litFind } from "@/logic/lit";
+import { cn } from "@/lib/utils";
 import { actionOf, isKey } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 import { useLits } from "./lit";
@@ -38,7 +39,7 @@ export function focusSearch(box: () => HTMLInputElement | null | undefined) {
   if (wait) for (const ms of [60, 250]) setTimeout(() => document.activeElement !== box() && take(), ms);
 }
 /** What a view's search is asked: open it, go to the next match or the one before, or put the keys on the match. */
-export type FindAsk = "open" | "next" | "prev" | "match";
+export type FindAsk = "open" | "next" | "prev" | "match" | "clear";
 /** The commands that ask it (commands.ts). */
 export const FIND_COMMANDS: Record<string, FindAsk> = { "find-in-view": "open", "find-next": "next", "find-prev": "prev", "find-match": "match" };
 export const findInView = (view: FindView, ask: FindAsk = "open") => window.dispatchEvent(new CustomEvent(EVENT, { detail: { view, ask } }));
@@ -61,10 +62,13 @@ export interface FindHow {
   focus?: (key: string) => void;
   /** the search closes on this match: what the view must do for it to stay in sight */
   leave?: (key: string, el: HTMLElement | null) => void;
+  /** the box is there before anything is searched, saying this; Enter on the only match puts the keys on it */
+  always?: string;
 }
 
 const FOCUSABLE = 'button:not([data-keylist-aside] button), a[href], input, [tabindex]';
-const focusableIn = (el: HTMLElement) => (el.matches(FOCUSABLE) ? el : el.querySelector<HTMLElement>(FOCUSABLE));
+/** A section of Review gives the keys to the first thing in it, and has them itself only when there is none. */
+const focusableIn = (el: HTMLElement) => (el.matches(FOCUSABLE) && !el.matches("[data-review-section]") ? el : (el.querySelector<HTMLElement>(FOCUSABLE) ?? (el.matches(FOCUSABLE) ? el : null)));
 
 /** The matches drawn, in order. */
 function drawnMatches(root: HTMLElement | null, sel: string): HTMLElement[] {
@@ -223,7 +227,8 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
     box.clear();
     // a match that can't have the keys (a class in the Week) stays in sight, and they go back where they were
     if (key === null || (el && !how.focus && !focusableIn(el))) {
-      if (back.current?.isConnected) back.current.focus();
+      if (back.current?.isConnected && back.current !== document.body) back.current.focus();
+      else input.current?.blur();
     } else if (how.focus) how.focus(key);
     else if (el) {
       focusableIn(el)!.focus({ preventScroll: true });
@@ -234,7 +239,7 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
 
   const answer = useRef<(ask: FindAsk) => void>(() => {});
   useLayoutEffect(() => {
-    answer.current = (ask) => (ask === "open" ? enter() : ask === "match" ? toMatch() : step(ask === "next" ? 1 : -1));
+    answer.current = (ask) => (ask === "clear" ? box.clear() : ask === "open" ? enter() : ask === "match" ? toMatch() : step(ask === "next" ? 1 : -1));
   });
   useEffect(() => {
     if (asleep) return;
@@ -252,6 +257,7 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
     const a = actionOf(ne, "find");
     if (e.key === "Escape") close();
     // the key that opened it goes on, as in Emacs
+    else if (how.always && e.key === "Enter" && !e.shiftKey && keys.length === 1) toMatch();
     else if (a === "find-box-next" || isKey(ne, "cmd:find-in-view") || isKey(ne, "cmd:find-next")) step(1);
     else if (a === "find-box-prev" || isKey(ne, "cmd:find-prev")) step(-1);
     else if (a === "find-box-match" || isKey(ne, "cmd:find-match")) toMatch();
@@ -274,8 +280,8 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
       {dir === 1 ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
     </button>
   );
-  const bar = open ? (
-    <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-md border border-sky-500/50 bg-background px-2 py-1">
+  const bar = open || how.always ? (
+    <div className={cn("sticky top-0 z-10 flex flex-col gap-1 rounded-md border bg-background px-2 py-1", how.always && !query ? "border-border focus-within:border-sky-500/50" : "border-sky-500/50")}>
       <div className="flex items-center gap-1.5">
       <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <input
@@ -287,8 +293,15 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
           box.setAt(null);
         }}
         onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          // a box that is always there, gone to by hand
+          if (open) return;
+          back.current = e.relatedTarget as HTMLElement | null;
+          went.current = false;
+          box.setOpen(true);
+        }}
         aria-label="Find in this view"
-        placeholder="Find here… (Esc to close)"
+        placeholder={how.always ?? "Find here… (Esc to close)"}
         className="min-w-0 flex-1 bg-transparent text-sm outline-none"
       />
       {query && (
@@ -296,11 +309,15 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
           {current === null ? "no match" : `${keys.indexOf(current) + 1} of ${keys.length}`}
         </span>
       )}
-      {move(-1)}
-      {move(1)}
-      <button type="button" aria-label="Close find" onClick={() => close()} className="text-muted-foreground hover:text-foreground">
-        <X className="size-3.5" />
-      </button>
+      {(!how.always || query) && (
+        <>
+          {move(-1)}
+          {move(1)}
+          <button type="button" aria-label="Close find" onClick={() => close()} className="text-muted-foreground hover:text-foreground">
+            <X className="size-3.5" />
+          </button>
+        </>
+      )}
       </div>
       {BLOCK_VIEWS.includes(view) && query.length > 1 && <FindMarks match={(name) => matchesFind(query, name)} onPick={() => close(true)} />}
     </div>

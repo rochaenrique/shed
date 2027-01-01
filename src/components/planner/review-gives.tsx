@@ -11,6 +11,7 @@ import { DurationField, NumField } from "./fields";
 import { Behind, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
 import { giveAlike, giveInOrder, giveList, giveState, givesOn, letGive, type GiveHow } from "@/logic/event-gives";
 import type { Mutator } from "@/logic/session";
+import { Lit } from "./lit";
 import type { GiveAsk } from "@/logic/run-command";
 
 /**
@@ -48,7 +49,7 @@ export function EventsGiving({ s, inputs, update }: { s: Shown; inputs: PlanInpu
           {g.rows.length > 0 && (
             <Table label="If events gave way" head={["Event", `By ${by}`, "Today"]}>
               {g.rows.map((r) => (
-                <NumberRow key={r.eventId} id={`give:${r.eventId}`} s={s} name={<>{r.title}{g.configured && r.how === "unset" && <span className="text-xs text-muted-foreground">not set, not in the total</span>}</>} cells={[fmtH(r.hours), r.today >= 0.01 ? fmtH(r.today) : "–"]}>
+                <NumberRow key={r.eventId} id={`give:${r.eventId}`} s={s} name={<><Lit text={r.title} />{g.configured && r.how === "unset" && <span className="text-xs text-muted-foreground">not set, not in the total</span>}</>} cells={[fmtH(r.hours), r.today >= 0.01 ? fmtH(r.today) : "–"]}>
                   <Behind>
                     <Note>{givesOn(r)}</Note>
                   </Behind>

@@ -53,6 +53,10 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   await expect(rows(page).first()).toBeVisible();
   // no clock time in the list
   await expect(today(page).getByRole("list", { name: "The day's list" })).not.toContainText(/\d\d:\d\d/);
+  // the first has a heading, and no colour of its own: a background says how far a task is
+  await expect(today(page).getByTestId("day-first")).toContainText("First");
+  const colour = (i: number) => rows(page).nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await colour(0)).toBe(await colour(1));
   await shot(page, "list-1");
 
   // half an hour of the first
