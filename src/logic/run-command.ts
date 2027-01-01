@@ -38,6 +38,7 @@ import { runPomodoro } from "./pomodoro-commands";
 import { isPomodoro, setRhythmNow } from "./pomodoro-view";
 import { PRESETS } from "./rhythm";
 import type { AskFor } from "./questions";
+import { emptySections, showEmptySections } from "./review-empty";
 import { toggleReviewTogether } from "./review-together";
 import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
 import { pickedRow, selectedTask } from "./selection";
@@ -359,6 +360,10 @@ const review: Record<string, Run> = {
   "review-copy"({ screen }) {
     screen.openReview("summary");
     screen.copyReview();
+  },
+  "review-empty"() {
+    showView("review");
+    showEmptySections(!emptySections());
   },
   "review-together"() {
     showView("review");

@@ -37,6 +37,8 @@ export function Section({ title, part, list = true, children }: { title: string;
 
 /** What Review's search leaves (logic/review-find.ts); null: nothing is searched. */
 export const Searched = createContext<ReviewFound | null>(null);
+/** The sections with nothing to say, left out (logic/review-empty.ts); a search finds them all the same. */
+export const LeftOut = createContext<ReadonlySet<ReviewSection>>(new Set());
 /** In a section found only by something in it, which shows just that. */
 const OnlyFound = createContext(false);
 /** In a row open for what was found behind it, which shows just that. */
@@ -46,7 +48,8 @@ const OnlyBehind = createContext(false);
 export function Part({ part, list, whole = false, className, children }: { part: ReviewSection; list?: boolean; whole?: boolean; className?: string; children: ReactNode }) {
   const found = useContext(Searched);
   const by = found?.part(part);
-  if (found && !by) return null;
+  const leftOut = useContext(LeftOut).has(part);
+  if (found ? !by : leftOut) return null;
   const only = by === "rows" && !whole;
   return (
     // the first match is one by name; globals.css hides what is no row of a section that shows only some

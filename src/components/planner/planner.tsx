@@ -99,6 +99,7 @@ import { setPomodoroNotify } from "@/lib/pomodoro";
 import { inArchive } from "@/logic/archive";
 import { eventPlace, followHit } from "@/logic/event-place";
 import { fixPlan } from "@/logic/plan-edits";
+import { showEmptySections } from "@/logic/review-empty";
 import { askedRange, reviewedRange } from "@/logic/review-range";
 import { carryOut, type JumpTarget, LIST_VIEWS, nameIn, type ReviewPart, type Screen } from "@/logic/run-command";
 import { acceptPlan, planStatus } from "@/logic/status";
@@ -405,6 +406,8 @@ export function Planner() {
       }
       const found = shown ? view!.querySelector<HTMLElement>(`[data-catchup="${part}"]`) : null;
       const at = found?.getClientRects().length ? found : null;
+      // left out for having nothing to say: asked for, it shows
+      if (!at && view?.querySelector(`[data-left-out="${part}"]`)) showEmptySections(true);
       const waited = performance.now() - from;
       if (!at && waited < (shown ? 500 : 5000)) return void setTimeout(go, 40);
       const el = at ?? view;

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, ChevronDown, CircleSlash, Clock, Flag, Hourglass, Play, Plus, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, CircleSlash, Clock, Flag, Hourglass, Play, Plus, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -373,12 +373,6 @@ export function ListDay(p: ListProps) {
             </Button>
             <Button size="icon-xs" variant="ghost" aria-label={`${t.skipped ? "Back up" : "Not now"}: ${t.name}`} title={t.skipped ? "Back where it was" : "Not now: to the end of the list"} onClick={() => skipRow(checking, t.workId)}>
               {t.skipped ? <Undo2 /> : <CircleSlash />}
-            </Button>
-            <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${t.name}`} title="Up, this day only (Alt+Up, or drag it)" disabled={i === 0} onClick={() => put(t, i - 1)}>
-              <ArrowUp />
-            </Button>
-            <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${t.name}`} title="Down, this day only (Alt+Down, or drag it)" disabled={i === v.rows.length - 1} onClick={() => put(t, i + 1)}>
-              <ArrowDown />
             </Button>
           </span>
         )}

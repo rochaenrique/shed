@@ -99,21 +99,17 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
-## Odd minutes, in the whole system (user, 1 Jan 2027; important, to review together)
+## Odd minutes, in the whole system (user, 1 Jan 2027)
 
-**The ask:** timed work never ends on a quarter hour: a task is over a few minutes before its time, or after it. Those minutes left or over add up, so always rounding up isn't the best answer. Review how every part of shed treats odd times, as one system.
+**The ask:** timed work never ends on a quarter hour. Those minutes left or over add up, so always rounding up isn't the best answer.
 
-- **How it came up:** a task finished after 26 of its 45 minutes, in a full week, and shed said "2h15 more than you have". The quick planner gives up on the whole plan when a finished task has odd minutes, and the solver alone can run out of time.
-- **Today** (checked in the code, 1 Jan 2027): the log has real minutes; the plan is in quarter hours, and each place rounds in its own way:
-  - what is left of a List day is rounded up (`list-layout.ts` `hoursLeft`);
-  - a task still open and checked in today counts as the quarter it is in, and the day gets what that adds (`model.ts` `floorQ`);
-  - a planned day is cut to quarters, the largest parts first (`layout.ts` `quantizeDay`);
-  - a task's length is rounded up (`compile.ts` `upToQuantum`), and under 15 minutes short isn't said (`overcommit.ts`);
-  - finished tasks and days gone by: a stopgap, rounded up for the model only, a task's days together (`whole-quarters.ts`, DESIGN §8.9).
-- **The user's idea:** two moments. A plan asked for *now* may be 5 minutes off. At the *end of the day*, with everything that was done known, round better: move the minutes left and over between tasks, so that they don't add up.
-- **Agreed:** it is a big question, to be reviewed as a whole before anything more is built. The log keeps the real minutes.
-- **Done when:** there is one rule, written in DESIGN, that every place above follows; over a day of ten tasks each a few minutes off, and over a week of such days, what shed says is left is within 15 minutes of the real sum, in total and not for each task; finishing a task early never makes the plan short; the quick planner takes any minutes.
-- **Questions:** (1) What happens with minutes left over in a day: more time for the next task, free time, or kept for the day's end? (recommended: the next task, as the list goes on by itself) (2) The rounding at the day's end: by itself, or shown to accept? (recommended: by itself, for the plan only) (3) When is a day over: its hours done, its list empty, or midnight? (recommended: midnight, or when you say so) (4) Could the plan work in 5 minutes instead of 15? (recommended: measure first: the solver has three times as much to choose from) (5) Timeline days too? (recommended: yes, one rule)
+**Decided (user, 1 Jan 2027):** minutes left over go to the next task. Rounding is always by itself and runs through the day, not only at its end: 8 minutes early on one task and 8 over on another leave no gap and no odd minutes. A day is over at midnight. Timeline days follow the same rule.
+
+**Built, waiting for the user's test** (1 Jan 2027; DESIGN §8.9, `whole-quarters.ts`): minutes are added up first and rounded once. Finished tasks were right already; what was wrong were tasks left open with a few minutes, which were planned nowhere (up to 2h10 in a made-up week). Measured after it, over weeks of ten tasks a day: what shed plans is at most 13 minutes off the real sum.
+
+**5-minute steps** (measured on 7 plans): the solver is as fast, and every plan came out with the same amount left out, but about 300 lines of the app know quarters and lists would show times like 35m. Not needed for this (proposed: leave it).
+
+**Left:** on a Timeline day a block still begins on the quarter (finish at 9:37, the next is at 9:45), which can say about 15 minutes too much a little early in a full week. To decide: whether that matters enough to change the day's layout (proposed: after some use).
 
 ---
 
@@ -126,7 +122,9 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **How it could go:** one view at a time, the most used first: count what is on the screen, say for each thing *always*, *on hover or selection*, *in a menu*, or *only a command*; two sketches to choose from; build; a week of use; then the next view. Explanations move to hover, or show only the first times.
 - **Devil's advocate:** hover hides things from touch and from who is new; a menu adds a press to what is done twenty times a day. What is used the most must not get slower.
 - **Done when**, for each view: at rest it shows at most half of the buttons and words it had, counted before and after; the five things the user does most there take no more presses than before; nothing was lost (each has a command and a place).
-- **Questions:** (1) Which view bothers you most? (recommended: Today first) (2) On a List day's row, which of done, start, Did…, finish, time, not now, up and down do you press in a day? The others would show on the selected row or on hover. (3) One "simple" look for everyone, or a switch with today's full one? (recommended: one look; two would have to be kept) (4) Are the lines that explain things still read by you? (recommended: hover only) (5) May buttons that are also keys go from sight once the key is known? (6) An app whose calm you like, to measure against? (7) Could Review keep only the sections with something to say? (recommended: yes, the others under "12 with nothing to say")
+- **What the user said** (1 Jan 2027): *Selected task* is the one they like least: too many buttons and sections, useful settings (depends on, session settings) behind an expander, buttons of different sizes and shapes, and it changes with where you are. They want a single view for any kind of thing. *Today* has great information and too many buttons. *Review* is clear, but you can't tell where you are. On a List day's row they use start and done, and drag; up and down make no sense. The lines that explain a task are read (due, what it frees, pending). Sections with nothing to say may be hidden, if that is said. No other app to measure against.
+- **Built, waiting for the user's test** (1 Jan 2027): up and down are off a List day's row (dragging, the keys and the commands stay); Review leaves out the sections with nothing to say and names them in its last line, which shows them.
+- **Proposed** (1 Jan 2027): [docs/simpler.md](docs/simpler.md), with what was counted and where every control and section would go, and clickable mockups, [docs/sketches/simpler.html](docs/sketches/simpler.html): one view for everything, Review in four parts, a calmer Today. **Next:** the user's answers to the six questions at the end of it.
 
 ---
 
@@ -178,7 +176,7 @@ Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.1
 
 **Decided (user, 1 Jan 2027):**
 1. **A deck can be put on any task, group or project.** The user's decks nearly follow the tasks: a deck for a class, in it one for each theme; in shed the project, perhaps a group "Exam", the themes, and in each theme a task to write the cards and one to review them. So a part takes the deck of what it is in unless it has its own, a deck counts with its subdecks, and what has several decks under it adds them up with no card counted twice. Offered first: the subdeck whose name is most like the task's.
-2. Reviews as one daily task, or per subject: **not answered yet** (recommended: per subject while an exam is ahead).
+2. Reviews per subject, leaning (user, 1 Jan 2027: one for each avoids many tasks that repeat; not sure). Proposed: one repeating task for each subject, never a copy for each day, and on a day the subjects with under 15 minutes share one row.
 3. Time in Anki is never logged by itself.
 4. The new cards a day are always said; an option, off at first, sets them in Anki too. That is the only thing ever written there, so it can't go through the copy: it needs Anki's own add-on or Anki-Connect, and comes last.
 5. Today's review task may change its length and tick itself, and **the user must see that it happened by itself**: a mark on the row that says what changed and why, and Undo.
@@ -266,7 +264,7 @@ It can be opened at any time, for tomorrow too.
 4. It is part of Review, which is arranged again first: **a few clearly separate parts with their sections inside**, so that it isn't one long page.
 5. The week has one too. The month doesn't for now.
 
-**Next:** a proposal for Review's parts, as two sketches to choose from, before any code.
+**Next:** the user picks one of the two ways to split Review ([docs/sketches/simpler.html](docs/sketches/simpler.html)), then the previews are built on top of it.
 
 ---
 
@@ -307,7 +305,7 @@ It can be opened at any time, for tomorrow too.
    - **The Vitruvian man:** Leonardo's drawing of a man in a circle, as an old, more realistic ink drawing in the car's hand-drawn style. His arms are the clock's hands, or the whole man turns.
    - **A moon clock:** the moon tells the time, or how much of it is left. A real moon dial only fits the moon's phase, so it would be adjusted to the time.
    - **A sundial** with a sunset behind it: still a drawing, so it fits the app, but closer to real and less technical. You can move the camera around it and see the light and the shadow change.
-   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera. **What the user said** (1 Jan 2027): all of them are liked, and they look like the car's artist, but each needs more of its own personality. *The man:* long arms look wrong, so a leg takes over when an arm can't reach, even pointing up; more old, Roman, an inventor's. *The moon:* more mysterious and more real, still drawn. *The sundial:* a richer scene (a rock, a town square) and a detailed dial with writing from the time. *The tree:* a tropical one, richer ground, the sun going by, stars and a hardly visible Milky Way. Three proposals of each are drawn; the next step waits for the user to pick.
+   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera. **What the user said** (1 Jan 2027): all of them are liked, and they look like the car's artist, but each needs more of its own personality. *The man:* long arms look wrong, so a leg takes over when an arm can't reach, even pointing up; more old, Roman, an inventor's. *The moon:* more mysterious and more real, still drawn. *The sundial:* a richer scene (a rock, a town square) and a detailed dial with writing from the time. *The tree:* a tropical one, richer ground, the sun going by, stars and a hardly visible Milky Way. Three proposals of each are drawn. **What the user said of them** (1 Jan 2027): *The man:* the notebook is best and the machine with its gears is really cool: mix them, and make more unique ones of each. *The moon:* A by far, but the man in the boat is too much in step with it; no ring of progress. *The sundial:* A, its dial on the rock, with a more natural and random scenery that is one with it; the sun may hardly show. *The tree:* C is best, A and B are boring; Brazilian, not stereotypical; grown branch by branch, twisting, with things that fall, never zoomed. **Third round drawn, to pick from:** [man.html](docs/sketches/man.html), [moon.html](docs/sketches/moon.html), [sundial.html](docs/sketches/sundial.html), [tree.html](docs/sketches/tree.html).
 2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
 3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
 4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.
@@ -392,7 +390,7 @@ A native desktop UI instead of the webview, to see whether it is faster, denser 
 
 ## Planner features
 
-**On hold (user, 1 Jan 2027):** nothing under "Reserve days" and "Smaller model items" is built before the ideas are cleaned up. What each is for, what shed does today and what to keep, as a proposal: [docs/small-planner-ideas.md](docs/small-planner-ideas.md).
+**Cleaned up, agreed (user, 1 Jan 2027):** what each idea under "Reserve days" and "Smaller model items" is for, and what is kept: [docs/small-planner-ideas.md](docs/small-planner-ideas.md). To build, in this order: 1. calendar import; 2. one choice for the trip home on a day; 3. cancelling what falls outside a changed day, and the kind of one class; 4. "Use Sunday" offered when something doesn't fit. The rest waits or is dropped, as the page says, whatever the lists below have.
 
 ### Reserve days
 - **Spec:** weekdays (or dates) marked **reserve**: their hours count as available but cost something to use, so work only lands there when the rest of the week can't absorb it. Optional cap ("at most 2h"). Hatched on the timeline; the explanation says when reserve time was used and why.

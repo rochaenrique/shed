@@ -77,6 +77,60 @@ describe("logged time in whole quarter hours, for the model alone", () => {
   });
 });
 
+// ten tasks of 45m, each left open a few minutes before its end, or stopped after it
+describe("the minutes left of open tasks are added up, then rounded once", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => w(`t${i}`, 0.75));
+  const week = (kind: "list" | "timeline", work: Work[], hours = 6) => {
+    const p = plan(work, kind);
+    p.capacity.weekday = p.capacity.weekday.map(() => hours);
+    if (kind === "list") Object.assign(p, { dayKinds: undefined, dayKind: "list" });
+    return p;
+  };
+  const minutes = (s: Awaited<ReturnType<typeof schedule>>, log: LogEntry[]) => {
+    const at = s.days.findIndex((d) => d.date === D);
+    const today = (id: string) => log.reduce((h, e) => h + (e.kind === "checkin" && e.workId === id && e.date === D ? e.hours : 0), 0);
+    return new Map(s.buckets.map((b, i) => [b.id, b.doneOn ? 0 : Math.round((s.alloc[i].slice(at).reduce((h, x) => h + x, 0) - today(b.id)) * 60)]));
+  };
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((a, x) => a + x, 0);
+
+  for (const kind of ["list", "timeline"] as const)
+    for (const [when, on] of [["today", D], ["yesterday", BEFORE]] as const)
+      it(`what is planned is never short of them, and less than a quarter over (worked ${when}, ${kind} days)`, async () => {
+        // 7, 4, 11, 8, 3, 6, 8, 13, 5 and 4 minutes left: 69 in all
+        const log = [38, 41, 34, 37, 42, 39, 37, 32, 40, 41].map((x, i) => tick(`t${i}`, x, on));
+        const p = week(kind, ten);
+        const st = await scheduleStaged(p, solver, log, { now: { date: D, minute: 15 * 60 } });
+        expect(st.instant).toBe(true);
+        for (const s of [st.first, await schedule(p, solver, log, { now: { date: D, minute: 15 * 60 } })]) {
+          const left = minutes(s, log);
+          expect(sum(left)).toBe(75);
+          // each has whole quarters or nothing
+          expect([...left.values()].every((x) => x === 0 || x === 15)).toBe(true);
+          expect(s.overcommit).toBeNull();
+        }
+      });
+
+  it("8 minutes early on one and 8 over on another leave no gap", async () => {
+    const log = [tick("t0", 37), done("t0"), tick("t1", 53), done("t1")];
+    const s = await schedule(week("list", ten, 6), solver, log, { now });
+    const day = s.days.find((d) => d.date === D)!;
+    expect(day.listHours!.left).toBe(4.5);
+    expect(sum(minutes(s, log))).toBe(8 * 45);
+    expect(minutes(s, log).get("t2")).toBe(45);
+  });
+
+  it("finishing early never makes the plan short, and minutes over are said once for all of them", async () => {
+    const p = week("list", ten, 1.25); // 6 days of 1h15: 7h30, just what ten tasks need
+    const early = [tick("t0", 26), done("t0")];
+    expect((await schedule(p, solver, early, { now: { date: D, minute: 0 } })).overcommit).toBeNull();
+    // 7m and 13m left of two, and more work than the six days have: 50m too much
+    const full = week("list", [...ten, w("more", 2)], 1.25);
+    const log = [tick("t0", 38, BEFORE), tick("t1", 32, BEFORE)];
+    const s = await schedule(full, solver, log, { now: { date: D, minute: 0 } });
+    expect(Math.abs(s.overcommit!.total * 60 - 50)).toBeLessThan(15);
+  });
+});
+
 describe("what doesn't fit, when the solver didn't finish", () => {
   // out of time, with a plan that leaves a quarter hour out
   const late: LPSolver = {

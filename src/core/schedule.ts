@@ -1,4 +1,4 @@
-import { afterEndList, compile, fixedKey, gateDay, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
+import { afterEndList, compile, fixedKey, gateDay, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode, upToQuantum } from "./compile";
 import { daysBetweenInclusive, formatShort, todayISO, weekStart, type ISODate } from "./dates";
 import { dueWords } from "./date-ref";
 import { dueKey, withTime } from "./due-time";
@@ -317,10 +317,10 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
     const isFixed = plan.buckets.map((b) => plan.fixed.has(fixedKey(b.index, day.index)));
     const col = raw.map((r, b) => (isFixed[b] ? 0 : r[day.index]));
     const fixedSum = plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, day.index)) ?? 0), 0);
-    // today as a List day: what was logged stays as it is, and what's left is in quarter hours
-    const floor = day.list ? plan.buckets.map((b) => (isFixed[b.index] ? 0 : (plan.floor.get(fixedKey(b.index, day.index)) ?? 0))) : null;
-    const had = floor?.reduce((s, h) => s + h, 0) ?? 0;
-    const q = had > 0 ? quantizeDay(col.map((h, b) => Math.max(0, h - floor![b])), day.capacity - had - fixedSum).map((h, b) => h + floor![b]) : quantizeDay(col, day.capacity - fixedSum);
+    // today: what was logged stays as it is, and what the model gives beyond it is in quarter hours
+    const floor = plan.buckets.map((b) => (isFixed[b.index] ? 0 : (plan.floor.get(fixedKey(b.index, day.index)) ?? 0)));
+    const had = floor.reduce((s, h) => s + h, 0);
+    const q = had > 0 ? quantizeDay(col.map((h, b) => Math.max(0, h - upToQuantum(floor[b]))), day.capacity - had - fixedSum).map((h, b) => h + floor[b]) : quantizeDay(col, day.capacity - fixedSum);
     for (let b = 0; b < nB; b++) {
       const fx = plan.fixed.get(fixedKey(b, day.index));
       alloc[b][day.index] = fx ?? q[b];
@@ -436,8 +436,8 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
       shrunk: b.mode === "fixed" && allocated >= b.minDemand - 0.01 ? Math.max(0, b.demand - allocated) : 0,
       slack: b.mode === "fixed" && b.demand > b.minDemand ? Math.max(0, allocated - b.minDemand) : 0,
       startDay: firstIndex(alloc[b.index], (h) => h > 0),
-      // a shrunk range estimate is done once it has what it got
-      doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], allocated >= b.minDemand - 0.01 ? Math.min(b.demand, allocated) : b.demand) : null,
+      // a shrunk range estimate is done once it has what it got; so is one a few minutes short, which others make up for (whole-quarters.ts)
+      doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], allocated > b.minDemand - 0.25 + 1e-6 ? Math.min(b.demand, allocated) : b.demand) : null,
       waitedOn: null,
       pinnedEarly: [],
       doneOn: input.done?.get(b.bucket.id) ?? null,

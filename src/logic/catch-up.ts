@@ -57,6 +57,14 @@ export function behindToday(inputs: PlanInput, sched: Schedule | null, log: LogE
   return { behind, rows, nothing: !behind && !catchUpLists(inputs, sched, log, today, now).overdue.length };
 }
 
+/** Nothing for Review's "Behind and overdue" to show: not behind, nothing overdue, and no free time now with work for it. */
+export function allCaughtUp(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], today: string, now: number): boolean {
+  const { rows, nothing } = behindToday(inputs, sched, log, today, now);
+  if (!nothing) return false;
+  const c = catchUp(inputs, sched, log, rows, today, now);
+  return !aheadIn(c.free, c).length;
+}
+
 /** How earlier days went, what wasn't done. Seen from today: every earlier day still to settle; from a past day: its own. */
 export const earlierResults = (inputs: PlanInput, sched: Schedule | null, log: LogEntry[], today: string, date: string): DayResult[] =>
   date > today ? [] : dayResults(inputs, sched, log, today).filter((r) => (date === today ? true : r.date === date));

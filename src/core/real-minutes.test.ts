@@ -43,7 +43,12 @@ describe("check-ins in real minutes", () => {
         expect((x.start * 4) % 1).toBeCloseTo(0);
         expect(x.outside).toBeUndefined();
       }
-      expect(s.buckets.map((b) => b.shortfall)).toEqual([0, 0, 0]);
+      // together, not each: a last quarter of one makes up for the few minutes another lacks
+      const worked = log.reduce((t, e) => t + (e.kind === "checkin" ? e.hours : 0), 0);
+      const more = s.buckets.reduce((t, b) => t + b.allocated, 0) - worked - (7 - worked);
+      expect(more).toBeGreaterThan(-1e-6);
+      expect(more).toBeLessThan(0.25);
+      for (const b of s.buckets) expect(b.shortfall).toBeLessThan(0.25);
       const o = dayOverview(plan([]), s, [...log], D, minute, D);
       expect(Math.round(o.done * 60)).toBe(log.reduce((t, e) => t + Math.round((e.kind === "checkin" ? e.hours : 0) * 60), 0));
     });

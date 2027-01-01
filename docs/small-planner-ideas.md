@@ -1,6 +1,6 @@
 # The small planner ideas: which use case each one is for
 
-Asked by the user on 1 Jan 2027: don't build these yet; first see what each is for that shed can't do already, so that it doesn't fill up with features hardly anyone uses. They come from "Reserve days" and "Smaller model items" in `TODO.md`. What shed does today was read from the code and DESIGN on 1 Jan 2027. The verdicts are proposals, for the user to decide.
+Asked by the user on 1 Jan 2027: don't build these yet; first see what each is for that shed can't do already, so that it doesn't fill up with features hardly anyone uses. They come from "Reserve days" and "Smaller model items" in `TODO.md`. What shed does today was read from the code and DESIGN on 1 Jan 2027. The user agreed with the verdicts on 1 Jan 2027.
 
 An idea stays if it passes three questions: does it come up every week or for most people? Is today's way wrong or only longer? Could something that exists be stretched instead?
 

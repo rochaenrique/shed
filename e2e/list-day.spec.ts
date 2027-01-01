@@ -81,6 +81,10 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   await page.keyboard.press("Alt+ArrowUp");
   await expect(rows(page).first()).toHaveAttribute("data-task", second);
   await expect(today(page).getByRole("button", { name: "Your order" })).toBeVisible();
+  // and down again by dragging it: a row has no buttons for that
+  await expect(rows(page).first().getByRole("button", { name: /^Move/ })).toHaveCount(0);
+  await rows(page).first().dragTo(rows(page).nth(1));
+  await expect(rows(page).nth(1)).toHaveAttribute("data-task", second);
 
   // another task makes room, and what moved can stay
   await today(page).getByRole("button", { name: "Add to today" }).click();
@@ -96,7 +100,7 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   }
 
   // a tick, taken back
-  await rows(page).first().getByRole("button", { name: /^Done:/ }).click();
+  await today(page).locator(`[data-task="${second}"]`).getByRole("button", { name: /^Done:/ }).click();
   await settled(page);
   await shot(page, "list-5-done");
   await today(page).getByLabel("Completed").getByRole("button", { name: /^Undo/ }).last().click();

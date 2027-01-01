@@ -6,6 +6,7 @@ import { emptyPlan } from "@/core/examples";
 import { commit, createTree, headNode } from "@/core/history";
 import { viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
+import { showEmptySections } from "@/logic/review-empty";
 import { ReviewView } from "./review-view";
 import { useKeylists } from "./roving";
 
@@ -37,6 +38,8 @@ const section = () => screen.getByRole("heading", { name: /^Going stale/ }).clos
 const press = (task: string, button: string) => act(() => void fireEvent.click(within(within(section()).getByText(task).closest<HTMLElement>("[data-row-of]")!).getByRole("button", { name: button })));
 
 beforeEach(() => {
+  // (the sections with nothing to say are in review-empty.test.tsx)
+  showEmptySections(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 31, 9));
 });

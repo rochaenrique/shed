@@ -8,6 +8,7 @@ import { backlogLooked, onBacklogLooked, setBacklogLooked } from "@/logic/backlo
 import { datesShape, onDatesShapeChange } from "@/logic/calendar-shape";
 import { keymapNow, keymapVersion, onKeymapChange } from "@/logic/keymap";
 import { listSort, onListSort } from "@/logic/list-day";
+import { emptySections, onEmptySections } from "@/logic/review-empty";
 import { onReviewTogetherChange, reviewTogether } from "@/logic/review-together";
 import { hiddenCategories, onHiddenCategoriesChange } from "@/logic/routine-filter";
 import { onSearchModeChange, searchMode, setSearchMode } from "@/logic/search-mode";
@@ -38,6 +39,7 @@ export const useLeftRisks = () => useSyncExternalStore(onLeftRisks, leftRisks, l
 /** How a List day is sorted (logic/list-day.ts). */
 export const useListSort = () => useSyncExternalStore(onListSort, listSort, () => "best" as const);
 export const useReviewTogether = () => useSyncExternalStore(onReviewTogetherChange, reviewTogether, () => false);
+export const useEmptySections = () => useSyncExternalStore(onEmptySections, emptySections, () => false);
 export const useDatesShape = () => useSyncExternalStore(onDatesShapeChange, datesShape, () => "month" as const);
 export const useHiddenCategories = () => useSyncExternalStore(onHiddenCategoriesChange, hiddenCategories, () => NOTHING_HIDDEN);
 export const useSearchMode = () => [useSyncExternalStore(onSearchModeChange, searchMode, () => "words" as const), setSearchMode] as const;

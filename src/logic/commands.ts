@@ -94,6 +94,7 @@ export const COMMANDS: Command[] = [
   { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
+  { id: "review-empty", title: "Review: show the sections with nothing to say (or hide them)", group: "Go to", keywords: "empty hidden left out all toggle clean" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: sectionWords("overdue") },
   { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: sectionWords("inbox") },
   { id: "review-backlog", title: "Review: the backlog", group: "Go to", keywords: sectionWords("backlog") },

@@ -75,9 +75,15 @@ function dayHours(plan: CompiledPlan): { date: ISODate; hours: number }[] {
 }
 
 export function overcommitSummary(plan: CompiledPlan, s: Schedule): OvercommitSummary | null {
-  const short = s.buckets.filter((b) => b.shortfall >= 0.25);
+  // odd minutes count in the sum, not for each task: the few one lacks are made up by what the last quarter of another has over
+  const logged = new Map<string, number>();
+  for (const a of plan.input.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
+  const over = (b: Schedule["buckets"][number]) => b.allocated - Math.max(b.minDemand, logged.get(b.id) ?? 0);
+  const sum = s.buckets.reduce((a, b) => a + b.shortfall - (b.mode === "fixed" && !b.doneOn && over(b) > 0.01 && over(b) < 0.25 - 1e-6 ? over(b) : 0), 0);
+  const lacks = s.buckets.filter((b) => b.shortfall >= 0.25);
+  const short = lacks.length || sum < 0.25 - 1e-6 ? lacks : s.buckets.filter((b) => b.shortfall > 0.01);
   if (short.length === 0) return null;
-  const total = short.reduce((a, b) => a + b.shortfall, 0);
+  const total = Math.max(0.25, sum);
   const input = plan.input;
 
   // earliest EDF failure

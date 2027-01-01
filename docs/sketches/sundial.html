@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The sundial on the rock: three places</title>
+<style>
+  :root { color-scheme: dark; } * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 1560px; background: #0c1013; color: #d8dee2; font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 24px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; }
+  h2 { font-size: 16px; margin: 8px 0 2px; } p { margin: 0; max-width: 64ch; color: #9aa5ac; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #0c1013; }
+  input[type=range] { flex: 1; min-width: 200px; accent-color: #e0a02f; } output { min-width: 15ch; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: #1a2126; border: 1px solid #38434a; border-radius: 8px; padding: 6px 12px; } button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  figure { margin: 0; } figcaption { margin-top: 8px; } strong { display: block; } figcaption span { color: #9aa5ac; }
+</style>
+</head>
+<body>
+<div class="bar"><label for="t">Worked</label><input id="t" type="range" min="0" max="100" step="0.1" value="40" /><output id="o" for="t"></output><button type="button" id="play" aria-pressed="false">Play</button></div>
+<main></main>
+<script id="draw">
+// The sundial on its rock in three places, to pick from (TODO, "Progress animations"; the first is A in clocks-and-tree-proposals.html). Drawn in code, no library, nothing loaded.
+// This part only draws: the page and its workers both run it.
+const sheetOf = (w, h = w) => (typeof document === "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h }));
+const TAU = Math.PI * 2, mix = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+// a dice that falls the same way for the same seed: a line stays where it was drawn while the slider moves
+let dice = 1; const seed = (n) => { dice = (n * 2654435761) >>> 0 || 1; };
+const rnd = () => { dice = (dice + 0x6d2b79f5) >>> 0; let x = Math.imul(dice ^ (dice >>> 15), 1 | dice); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+const off = (n) => (rnd() - 0.5) * 2 * n;
+let g;
+const PENCIL = "#e9e4d6", GOLD = "#e7b35a", SKY = "#8fb8d8", GREEN = "#9cc48a", CLAY = "#d98e5f";
+
+// ---- a curve through points, and the strokes a hand makes of it
+function thru(p, closed = false) {
+  const n = p.length, out = [], m = closed ? n : n - 1, at = (i) => closed ? p[(i + n) % n] : p[clamp(i, 0, n - 1)];
+  for (let i = 0; i < m; i++) { const [z, a, b, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)], c = Math.max(4, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
+    for (let j = 0; j < c; j++) { const u = j / c, u2 = u * u, u3 = u2 * u, h = (k) => 0.5 * (2 * a[k] + (b[k] - z[k]) * u + (2 * z[k] - 5 * a[k] + 4 * b[k] - e[k]) * u2 + (3 * a[k] - z[k] - 3 * b[k] + e[k]) * u3); out.push([h(0), h(1)]); } }
+  out.push(closed ? out[0] : p[n - 1]); return out;
+}
+const ring = (x, y, r, a = 0, b = TAU, ry = r) => { const n = Math.max(8, Math.ceil(Math.abs(b - a) * r / 6)); return Array.from({ length: n + 1 }, (_, i) => { const q = mix(a, b, i / n); return [x + Math.cos(q) * r, y + Math.sin(q) * ry]; }); };
+function line(p, w = 1.4, c = PENCIL, a = 0.85, passes = 2) {
+  g.strokeStyle = c; g.lineCap = g.lineJoin = "round";
+  for (let k = 0; k < passes; k++) { const dx = off(0.9), dy = off(0.9), f = rnd() * 9;
+    for (let i = 1; i < p.length; i += 3) { g.beginPath(); const e = Math.min(p.length - 1, i + 3); for (let j = i - 1; j <= e; j++) { const n = Math.sin(j * 0.31 + f) * 0.7, x = p[j][0] + dx + n, y = p[j][1] + dy + Math.cos(j * 0.23 + f) * 0.7; j === i - 1 ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.lineWidth = w * (0.7 + rnd() * 0.5) * (k ? 0.6 : 1); g.globalAlpha = a * (0.65 + rnd() * 0.35) * (k ? 0.55 : 1); g.stroke(); } }
+  g.globalAlpha = 1;
+}
+const path = (p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+const fill = (p, c, a = 1) => { path(p); g.globalAlpha = a; g.fillStyle = c; g.fill(); g.globalAlpha = 1; };
+/** Shading: parallel pencil strokes inside a shape. */
+function hatch(p, { ang = 0.9, gap = 7, c = PENCIL, a = 0.3, w = 1 } = {}) {
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.hypot(Math.max(...xs) - cx, Math.max(...ys) - cy) + 4;
+  g.save(); path(p); g.clip(); g.strokeStyle = c; const [s, k] = [Math.sin(ang), Math.cos(ang)];
+  for (let d = -R; d < R; d += gap * (0.75 + rnd() * 0.5)) { g.beginPath(); g.moveTo(cx + k * -R - s * d, cy + s * -R + k * d + off(2)); g.lineTo(cx + k * R - s * d, cy + s * R + k * d + off(2)); g.lineWidth = w * (0.6 + rnd() * 0.7); g.globalAlpha = a * (0.5 + rnd() * 0.7); g.stroke(); }
+  g.restore(); g.globalAlpha = 1;
+}
+const text = (s, x, y, size = 15, a = 0.7, c = PENCIL) => { g.fillStyle = c; g.globalAlpha = a; g.font = `italic ${size}px Georgia, serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, x, y); g.globalAlpha = 1; };
+function paper(tint = "#161b1f") { g.fillStyle = tint; g.fillRect(0, 0, 700, 700); seed(7); for (let i = 0; i < 2600; i++) { g.globalAlpha = rnd() * 0.06; g.fillStyle = rnd() < 0.5 ? "#fff" : "#000"; g.fillRect(rnd() * 700, rnd() * 700, 1 + rnd() * 1.6, 1 + rnd() * 1.6); } g.globalAlpha = 1; }
+/** A limb: a skeleton of points with a width at each, as an outline. */
+function limb(pts, w) {
+  const mid = thru(pts), n = mid.length, L = [], R = [];
+  mid.forEach(([x, y], i) => { const a = mid[Math.max(0, i - 1)], b = mid[Math.min(n - 1, i + 1)], m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = i / (n - 1) * (w.length - 1), k = Math.min(w.length - 2, Math.floor(t)), e = t - k, r = mix(w[k], w[k + 1], e * e * (3 - 2 * e)); L.push([x - (b[1] - a[1]) / m * r, y + (b[0] - a[0]) / m * r]); R.push([x + (b[1] - a[1]) / m * r, y - (b[0] - a[0]) / m * r]); });
+  return [...L, ...R.reverse()];
+}
+
+
+const kept = {};
+function still(key, draw) {
+  if (!kept[key]) { const c = sheetOf(1000), was = g; g = c.getContext("2d"); g.scale(1000 / 700, 1000 / 700); draw(); g = was; kept[key] = c; }
+  g.drawImage(kept[key], 0, 0, 700, 700);
+}
+const grad = (x0, y0, x1, y1, ...stops) => { const s = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([k, c]) => s.addColorStop(k, c)); return s; };
+const glow = (x, y, r, c, a = 1) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${c},${a})`); s.addColorStop(0.35, `rgba(${c},${a * 0.35})`); s.addColorStop(1, `rgba(${c},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+const rgb = (a, b, k) => `rgb(${a.map((v, i) => Math.round(mix(v, b[i], k))).join(",")})`;
+const soft = (v, a, b) => { const k = clamp((v - a) / (b - a)); return k * k * (3 - 2 * k); };
+const seg = (...p) => p.flatMap((q, i) => { if (!i) return [q]; const o = p[i - 1], n = Math.max(2, Math.ceil(Math.hypot(q[0] - o[0], q[1] - o[1]) / 9)); return Array.from({ length: n }, (_, j) => [mix(o[0], q[0], (j + 1) / n), mix(o[1], q[1], (j + 1) / n)]); });
+/** Letters around a circle; `out`: read from inside, along the bottom. */
+function round(s, x, y, r, from, size, c, a = 0.9, step = 0, out = false, font = "Georgia, serif") {
+  g.font = `600 ${size}px ${font}`; g.fillStyle = c; g.textAlign = "center"; g.textBaseline = "middle"; const gap = step || (size * 0.95) / r;
+  [...s].forEach((ch, i) => { const q = out ? from - i * gap : from + i * gap; g.save(); g.translate(x + Math.cos(q) * r, y + Math.sin(q) * r); g.rotate(q + (out ? -TAU / 4 : TAU / 4)); g.globalAlpha = a * (0.75 + rnd() * 0.25); g.fillText(ch, 0, 0); g.restore(); });
+  g.globalAlpha = 1;
+}
+/** A flat circle seen from the side: what is drawn inside is in its own plane. */
+const plane = (x, y, k, draw) => { g.save(); g.translate(x, y); g.scale(1, k); draw(); g.restore(); };
+
+/** The dial's face in its own plane, r 250: what is written on it, its hours, its rose; then the shadow. */
+function dialFace(x, y, k, R, t, c) {
+  const s = R / 250, A = (h) => mix(Math.PI * 0.95, Math.PI * 0.05, h);
+  plane(x, y, k, () => { g.scale(s, s); still2(c.key, () => {
+    fill(ring(0, 0, 250), c.stone); hatch(ring(0, 0, 250), { ang: 0.15, gap: 6, c: c.ink, a: 0.17 }); hatch(ring(0, 0, 250), { ang: 1.9, gap: 11, c: "#000", a: 0.26 }); for (const [r, w] of [[249, 2.4], [243, 1], [212, 1.8], [206, 1], [166, 1.4], [72, 1.6], [66, 1]]) line(ring(0, 0, r), w, c.ink, 0.85, w > 1.5 ? 2 : 1);
+    round("SENSIM · SINE · SENSV · AETAS · SENESCIT ·", 0, 0, 228, Math.PI * 0.965, 25, c.ink, 0.95, 0.0755, true); round("VMBRA · SVMVS · TEMPVS · FVGIT ·", 0, 0, 228, Math.PI * 1.06, 25, c.ink, 0.9, 0.0905);
+    // bronze lines of the hours and the halves, a border of lozenges, the curves of the year
+    for (let i = 0; i <= 24; i++) { const a = A(i / 24), h = i % 2 === 0; line(seg([Math.cos(a) * (h ? 76 : 150), Math.sin(a) * (h ? 76 : 150)], [Math.cos(a) * (h ? 166 : 166), Math.sin(a) * (h ? 166 : 166)]), h ? 2 : 1, h ? c.bronze : c.ink, 0.85, 1); } for (const r of [104, 134]) line(ring(0, 0, r, Math.PI * 0.05, Math.PI * 0.95), 1, c.ink, 0.5, 1);
+    for (let i = 0; i < 30; i++) { const a = Math.PI * 1.04 + (i / 29) * Math.PI * 0.92, v = [[0, 170], [0.045, 186], [0, 202], [-0.045, 186]].map(([o, r]) => [Math.cos(a + o) * r, Math.sin(a + o) * r]); fill(v, i % 2 ? c.bronze : c.ink, 0.35); line(seg(...v, v[0]), 1, c.ink, 0.6, 1); }
+    ["VI", "VII", "VIII", "IX", "X", "XI", "XII", "I", "II", "III", "IV", "V", "VI"].forEach((n, i) => { const a = A(i / 12); g.save(); g.translate(Math.cos(a) * 187, Math.sin(a) * 187); g.rotate(a - TAU / 4); g.font = "700 20px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.globalAlpha = 0.95; g.fillStyle = "#000"; g.fillText(n, 1.3, 1.3); g.fillStyle = c.ink; g.fillText(n, 0, 0); g.restore(); });
+    // a sun in the middle, its rays in turns straight and waved
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, b = i % 2 ? 50 : 62, p = [[Math.cos(a - 0.1) * 32, Math.sin(a - 0.1) * 32], [Math.cos(a) * b, Math.sin(a) * b], [Math.cos(a + 0.1) * 32, Math.sin(a + 0.1) * 32]]; fill(p, c.bronze, 0.7); line(seg(...p), 1, c.ink, 0.8, 1); } fill(ring(0, 0, 32), c.stone); line(ring(0, 0, 32), 1.5, c.ink, 0.9);
+    for (let i = 0; i < 6; i++) { const q = 3.4 + i * 1.02; let [X, Y] = [Math.cos(q) * 249, Math.sin(q) * 249]; const p = [[X, Y]]; for (let j = 0; j < 6; j++) p.push([(X += -X * 0.07 + off(11)), (Y += -Y * 0.07 + off(11))]); line(seg(...p), 1.5, "#000", 0.7, 1); }
+  });
+    // the hours gone are gilt; the shadow
+    seed(5); const q = A(t), gone = [[0, 0], ...Array.from({ length: 40 }, (_, i) => { const a = mix(A(0), q, i / 39); return [Math.cos(a) * 166, Math.sin(a) * 166]; })]; if (t > 0.01) { fill(gone, c.bronze, 0.16); hatch(gone, { ang: 1.1, gap: 9, c: c.bronze, a: 0.55, w: 1.5 }); }
+    const l = mix(150, 232, Math.abs(t - 0.5) * 2), n = [-Math.sin(q), Math.cos(q)], tip = [Math.cos(q) * l, Math.sin(q) * l], sh = [[n[0] * 15, n[1] * 15], [tip[0] + n[0] * 3, tip[1] + n[1] * 3], [tip[0] - n[0] * 3, tip[1] - n[1] * 3], [-n[0] * 15, -n[1] * 15]]; fill(sh, "#0b0907", 0.8); hatch(sh, { ang: 0.4, gap: 4, c: "#000", a: 0.7 });
+  });
+}
+function still2(key, draw) { const k = "f" + key; if (!kept[k]) { const c = sheetOf(1040), was = g; g = c.getContext("2d"); g.translate(520, 520); g.scale(2, 2); draw(); g = was; kept[k] = c; } g.drawImage(kept[k], -260, -260, 520, 520); }
+/** The bronze blade: cut through with a scroll, the sun on one edge. */
+function gnomon(x, y, h, t) { const lit = t < 0.5, b = [[x - 5, y - 20], [x, y - h], [x + 5, y + 22]], e = [[x, y - h], [x + 10, y - h + 7], [x + 14, y + 24], [x + 5, y + 22]]; seed(8); fill(b, lit ? "#7d5d2e" : "#b98a45"); fill(e, lit ? "#f0c779" : "#7a5a30"); hatch(e, { ang: 1.4, gap: 3.4, c: "#fff0c8", a: 0.5 }); line(seg(...b, b[0]), 1.8, "#ffe9bd"); line(seg(...e, e[0]), 1.5, "#ffe9bd"); for (const v of [0.3, 0.52, 0.74]) { const Y = y + 10 - h * v; fill(ring(x + 7.5, Y, 2.6, 0, TAU, 6), "#2a1c0c", 0.8); } const top = thru([[x + 4, y - h + 6], [x - 7, y - h - 6], [x + 4, y - h - 23], [x + 15, y - h - 6]], true); fill(top, "#e2b25c"); line([...top, top[0]], 1.3, "#fff0c8", 0.9); }
+
+// ---- ground made of noise, looked at from the rock: a height for every place, walked through column by column, lit by the same sun as the dial
+const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), p = hash(i, j), q = hash(i + 1, j), r = hash(i, j + 1), s = hash(i + 1, j + 1); return p + (q - p) * a + (r - p + (p - q - r + s) * a) * b; };
+const fbm = (x, y, n = 5) => { let s = 0, a = 0.5; for (let i = 0; i < n; i++) { s += a * (noise(x, y) - 0.5); [x, y] = [x * 1.62 + y * 1.21 + 7.3, y * 1.62 - x * 1.21 + 3.1]; a *= 0.5; } return s; };
+/** Sharp crests: what rain leaves of a mountain. */
+const ridge = (x, y, n = 6) => { let s = 0, a = 0.5, w = 1; for (let i = 0; i < n; i++) { let v = 1 - Math.abs(noise(x, y) * 2 - 1); v *= v * w; w = clamp(v * 1.9); s += a * v; [x, y] = [x * 1.66 + y * 1.16 + 5.7, y * 1.66 - x * 1.16 + 1.9]; a *= 0.5; } return s; };
+const N = 700, F = 560, NEAR = 2.6, norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); }, rgbs = (c, a = 1) => `rgba(${c.map((v) => Math.round(clamp(v, 0, 255))).join(",")},${a})`, mul = (a, b) => a.map((v, i) => v * b[i]), lerp3 = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
+/** The dial's hour line at t; the sun stands opposite the shadow, x to the right and z away from you. */
+const hourAngle = (t) => mix(Math.PI * 0.95, Math.PI * 0.05, t);
+const sunDir = (S, t) => { const q = hourAngle(t), e = S.height(t); return [-Math.cos(q) * Math.cos(e), Math.sin(e), Math.sin(q) * Math.cos(e)]; };
+const sunOn = (S, L) => (L[2] < 0.05 ? [9999 * Math.sign(L[0]), 0] : [350 + (F * L[0]) / L[2], S.eye - (F * L[1]) / L[2]]);
+
+/** What each pixel sees: how far, how high, which way the ground faces. Once for a scene. */
+function survey(S) {
+  if (S.ground) return S.ground; const D = new Float32Array(N * N), Y = new Float32Array(N * N), NX = new Float32Array(N * N), NY = new Float32Array(N * N), NZ = new Float32Array(N * N), M = new Uint8Array(N * N), top = new Int16Array(N);
+  for (let c = 0; c < N; c++) { const k = (c + 0.5 - 350) / F; let low = N, ph = S.at(k * NEAR, NEAR), pz = NEAR;
+    for (let z = NEAR; z < S.far && low > 0; z *= 1.0065) { const h = S.at(k * z, z), y = S.eye - (F * h) / z; if (y < low) { const a = Math.max(0, Math.ceil(y)), py = S.eye - (F * ph) / pz; for (let r = a; r < low; r++) { const u = py - y > 0.01 ? clamp((py - r) / (py - y)) : 1, i = r * N + c; D[i] = mix(pz, z, u); Y[i] = mix(ph, h, u); } low = Math.min(low, a); } ph = h; pz = z; }
+    top[c] = low; }
+  for (let i = 0; i < N * N; i++) { const z = D[i]; if (!z) continue; const x = (((i % N) + 0.5 - 350) / F) * z, e = Math.max(0.03, z * 0.0035), h = S.at(x, z); if (S.sea !== undefined && h <= S.sea + 0.01) { NY[i] = 1; M[i] = 1; Y[i] = S.sea; continue; } const a = S.at(x + e, z) - h, b = S.at(x, z + e) - h, l = 1 / Math.hypot(a, b, e); NX[i] = -a * l; NZ[i] = -b * l; NY[i] = e * l; }
+  return (S.ground = { D, Y, NX, NY, NZ, M, top });
+}
+/** Whether the sun reaches each place, on every other pixel: a walk over the ground towards it. */
+function shade(S, L) {
+  const { D, Y } = survey(S), H = N / 2, out = new Float32Array(H * H).fill(1);
+  for (let r = 0; r < H; r++) for (let c = 0; c < H; c++) { const i = r * 2 * N + c * 2, z = D[i]; if (!z || z < 14) continue; const x = ((c * 2 + 0.5 - 350) / F) * z, y = Y[i]; let s = 1, d = z * 0.012 + 0.6; for (let k = 0; k < 15; k++) { const X = x + L[0] * d, Z = z + L[2] * d; if (Z < 14) break; const o = (y + L[1] * d - S.at(X, Z, true)) / d; if (o < 0.035) s = Math.min(s, clamp(o / 0.035)); if (s < 0.02) break; d *= 1.55; } out[r * H + c] = s; }
+  return out;
+}
+const on = (c, k, draw) => { const was = g; g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.globalAlpha = 1; draw(); g = was; return c; };
+/** One stroke of the pencil, its weight a little uneven. */
+const stroke = (x, y, a, l, w, c, al, bend = 0) => { const dx = Math.cos(a) * l * 0.5, dy = Math.sin(a) * l * 0.5; g.strokeStyle = c; g.globalAlpha = al; g.lineWidth = w; g.beginPath(); g.moveTo(x - dx, y - dy); g.quadraticCurveTo(x - dy * bend, y + dx * bend, x + dx, y + dy); g.stroke(); };
+
+/** Sky and land at a time of the day: tones first, then thousands of strokes that follow the clouds and the slopes. */
+function plate(S, t) {
+  const G = survey(S), L = sunDir(S, t), P = S.light(t), sh = shade(S, L), img = new ImageData(N, N), d = img.data, buf = new Float32Array(N * N * 3), sun = sunOn(S, L);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const i = r * N + c, z = G.D[i], k = (c - 350) / F, v = norm([k, (S.eye - r) / F, 1]), to = clamp(v[0] * L[0] + v[1] * L[1] + v[2] * L[2]), near = Math.pow(to, 5) * 0.62 + Math.pow(to, 60) * 0.5, haze = lerp3(P.haze, P.glow, clamp(near)); let C;
+    if (!z) C = S.sky(c, r, t, { P, L, v, to, near, haze, sun }); else { const x = k * z, y = G.Y[i], n = [G.NX[i], G.NY[i], G.NZ[i]], s = sh[(r >> 1) * (N / 2) + (c >> 1)], lam = clamp(n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), up = 0.45 + 0.55 * n[1], back = clamp(0.25 - n[2] * 0.3) * 0.22, a = S.stuff(x, y, z, n, t, G.M[i], { to, L, P });
+      const li = [0, 1, 2].map((j) => P.sun[j] * lam * s + P.sky[j] * (up + back)), fog = (1 - Math.exp(-Math.pow(z / S.haze, 0.9))) * (S.low ? clamp(1.1 - y / S.low, 0.5, 1) : 1); C = lerp3([a[0] * li[0], a[1] * li[1], a[2] * li[2]], haze, clamp(fog * S.thick)); }
+    buf[i * 3] = C[0]; buf[i * 3 + 1] = C[1]; buf[i * 3 + 2] = C[2]; d[i * 4] = C[0]; d[i * 4 + 1] = C[1]; d[i * 4 + 2] = C[2]; d[i * 4 + 3] = 255; }
+  const tone = sheetOf(N); tone.getContext("2d").putImageData(img, 0, 0);
+  const at = (x, y) => { const i = (clamp(Math.round(y), 0, N - 1) * N + clamp(Math.round(x), 0, N - 1)) * 3; return [buf[i], buf[i + 1], buf[i + 2]]; };
+  return on(sheetOf(1000), 1000 / 700, () => { g.drawImage(tone, 0, 0, 700, 700); g.lineCap = "round"; seed(31);
+    // the strokes: along the clouds in the sky, down the slope on land, level on water
+    for (let r = 2; r < 700; r += 5) for (let c = 2; c < 700; c += 5) { const x = c + off(3.4), y = r + off(3.4), i = clamp(Math.round(y), 0, N - 1) * N + clamp(Math.round(x), 0, N - 1), z = G.D[i], C = at(x, y), lum = C[0] * 0.3 + C[1] * 0.5 + C[2] * 0.2, up = rnd() < 0.56, K = up ? C.map((v) => v * 1.16 + 15) : C.map((v) => v * 0.7); let a, l, w = 0.55 + rnd() * 0.65, al = 0.5 + rnd() * 0.35;
+      if (!z) { const q = S.drift ?? 0.1; a = q + fbm(x * 0.011, y * 0.022, 2) * 1.5; l = 9 + rnd() * 15; al *= 0.55; } else if (G.M[i]) { a = off(0.05); l = 5 + rnd() * 9 + 40 / (1 + z / 30); al *= 0.5; } else { const k = (x - 350) / F, nx = G.NX[i], nz = G.NZ[i], ny = G.NY[i], m = Math.hypot(nx, nz) || 1, ux = nx / m, uz = nz / m, uy = -m / Math.max(0.16, ny); const sx = ux - k * uz, sy = -uy - ((S.eye - y) / F) * uz * -1; a = Math.atan2(sy, sx); if (m < 0.1) a = 0.35 + off(0.3); a += off(0.3); l = (4 + rnd() * 9) * (z < 30 ? 1.5 : 1); if (z > S.haze * 0.9) al *= 0.65; }
+      stroke(x, y, a, l, w, rgbs(K), al, off(0.18)); }
+    // crests: a light line where something nearer stands before something farther
+    for (let c = 1; c < N; c++) for (let r = Math.max(2, G.top[c]); r < 640; r++) { const i = r * N + c, a = G.D[i], b = G.D[i - N]; if (!a || (b && b < a * 1.16 + 0.6)) continue; const fade = Math.exp(-a / (S.haze * 1.1)); if (rnd() < 0.24) { r += 2; continue; } const C = at(c, r), up = slope(G, c, r); if (Math.abs(up) > 3) { r += 2; continue; } stroke(c, r, Math.atan2(up, 1), 3.4, 0.7 + 0.8 * fade, rgbs(lerp3(C, P.edge, 0.55)), 0.16 + 0.6 * fade); r += 2; }
+    g.globalAlpha = 1; S.things?.(t, { G, L, P, at, sh }); paperGrain(); });
+}
+const slope = (G, c, r) => { const z = G.D[r * N + c]; for (let e = 0; e < 7; e++) for (const o of [e, -e]) { const i = (r + o) * N + c - 1; if (G.D[i] && Math.abs(G.D[i] - z) < z * 0.07 && (!G.D[i - N] || G.D[i - N] > z * 1.14)) return -o; } return 0; };
+const paperGrain = () => { seed(7); for (let i = 0; i < 2600; i++) { g.globalAlpha = rnd() * 0.07; g.fillStyle = rnd() < 0.5 ? "#fff" : "#000"; g.fillRect(rnd() * 700, rnd() * 700, 1 + rnd() * 1.6, 1 + rnd() * 1.6); } g.globalAlpha = 1; };
+/** A line broken the way stone breaks: halves of halves, each pushed aside. */
+const broken = (p, amp) => p.flatMap((q, i) => { if (!i) return [q]; const go = (a, b, m, n) => { if (!n || Math.hypot(b[0] - a[0], b[1] - a[1]) < 7) return [b]; const o = off(m), l = Math.hypot(b[0] - a[0], b[1] - a[1]), c = [(a[0] + b[0]) / 2 - ((b[1] - a[1]) / l) * o, (a[1] + b[1]) / 2 + ((b[0] - a[0]) / l) * o]; return [...go(a, c, m * 0.55, n - 1), ...go(c, b, m * 0.55, n - 1)]; }; return go(p[i - 1], q, amp, 5); });
+
+// ---- the rock the dial lies on. Each face of it takes the same sun as the hills behind
+const FACES = [[[[44, 520], [140, 470], [176, 560], [110, 640], [20, 620]], [-0.62, 0.5, -0.6]], [[[584, 492], [628, 540], [600, 640], [520, 700], [500, 600]], [0.66, 0.2, -0.72]], [[[176, 560], [300, 600], [280, 700], [110, 700], [110, 640]], [-0.3, 0.05, -0.95]], [[[300, 600], [500, 600], [520, 700], [280, 700]], [0.05, 0.12, -0.99]], [[[628, 540], [700, 590], [700, 700], [600, 700], [600, 640]], [0.5, 0.62, -0.6]], [[[0, 560], [44, 520], [20, 620], [110, 640], [110, 700], [0, 700]], [-0.5, 0.6, -0.6]]];
+const ROCK = [[0, 560], [44, 520], [96, 506], [140, 470], [210, 462], [300, 470], [420, 462], [520, 470], [584, 492], [628, 540], [676, 560], [700, 590], [700, 706], [0, 706], [0, 560]];
+function front(S, t) {
+  const L = sunDir(S, t), P = S.light(t), lit = (n, a) => [0, 1, 2].map((j) => a[j] * (P.sun[j] * clamp(n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) * 1.05 + P.sky[j] * (0.78 + 0.3 * n[1]) + P.sun[j] * 0.13));
+  return on(sheetOf(1000), 1000 / 700, () => { g.lineCap = "round"; seed(13); const tops = lit([0, 1, 0], S.rock), all = broken(ROCK.slice(0, 12), 9), body = [...all, [700, 706], [0, 706]]; fill(body, rgbs(tops));
+    g.save(); path(body); g.clip(); hatch(body, { ang: 1.15, gap: 5, c: rgbs(P.edge), a: 0.2 });
+    for (const [p, n] of FACES) { const e = broken([...p, p[0]], 8), C = lit(norm(n), S.rock); fill(e, rgbs(C)); hatch(e, { ang: 0.5 + rnd() * 1.6, gap: 5, c: rgbs(C.map((v) => v * 1.5 + 22)), a: 0.5 }); hatch(e, { ang: 1.2 + rnd(), gap: 8, c: rgbs(C.map((v) => v * 0.45)), a: 0.5 }); line(e, 1.2, rgbs(lerp3(C, P.edge, 0.6)), 0.6); }
+    for (let i = 0; i < 24; i++) { let [x, y] = [rnd() * 700, 530 + rnd() * 150]; const p = [[x, y]]; for (let j = 0; j < 7; j++) p.push([(x += off(13)), (y += 3 + rnd() * 13)]); line(seg(...p), 1.2, rgbs(tops.map((v) => v * 0.2)), 0.8, 1); line(seg(...p.map(([a, b]) => [a + 1.8, b + 0.6])), 0.7, rgbs(P.edge), 0.2, 1); }
+    // lichen, in spots that grew together
+    for (let i = 0; i < 420; i++) { const x = rnd() * 700, y = 500 + rnd() * 200; if (fbm(x * 0.021 + 3, y * 0.03, 3) < 0.07) continue; fill(ring(x, y, 1 + rnd() * 3.4, 0, TAU, 0.7 + rnd() * 2), rgbs(mul(S.lichen, P.sky.map((v, j) => v * 0.9 + P.sun[j] * 0.3))), 0.5); }
+    // the dial keeps the sun off the stone below it, on the side away from the light
+    const k = L[0] * 46; seed(3); const under = [...ring(338 - k, 566, 262, 0.02, Math.PI - 0.02, 124), [76, 540], [600, 540]]; g.filter = "blur(5px)"; fill(under, "#050608", 0.36); g.filter = "none"; g.restore();
+    line(all, 1.3, rgbs(P.edge), 0.55);
+    // the land comes up to its foot on both sides, with stones that broke off it
+    seed(S.seed); for (const e of S.foot) { const top = broken(e, 10), p = [...top, [e.at(-1)[0], 712], [e[0][0], 712]], C = lit([0, 1, 0], S.soil); fill(p, rgbs(C)); g.save(); path(p); g.clip(); for (let i = 0; i < 1500; i++) { const x = mix(e[0][0], e.at(-1)[0], rnd()), y = 540 + rnd() * 170, v = fbm(x * 0.03, y * 0.05, 3); stroke(x, y, -0.9 + v * 3 + off(0.5), 6 + rnd() * 12, 0.7 + rnd(), rgbs(rnd() < 0.5 ? C.map((q) => q * (1.25 + v) + 8) : C.map((q) => q * (0.5 + v))), 0.75, off(0.4)); } g.restore(); for (let i = 1; i < top.length; i += 1) if (rnd() < 0.3) { const [x, y] = top[i]; stone(x + off(9), y + 8 + rnd() * 50, 5 + rnd() * rnd() * 21, lit, L, P, S.rock); } }
+    seed(S.seed + 1); S.near?.(t, { L, P, lit });
+  });
+}
+function stone(x, y, r, lit, L, P, c) {
+  const s = clamp(1.5 - L[1] * 1.3, 0.5, 1.5), m = broken(Array.from({ length: 11 }, (_, i) => { const q = (i / 10) * TAU, v = Math.sin(q); return [x + Math.cos(q) * r * (0.82 + rnd() * 0.36), y - r * 0.28 - (v > 0 ? v * r * (0.55 + rnd() * 0.3) : v * r * 0.3)]; }).map((p, i, a) => (i === 10 ? a[0] : p)), r * 0.16); fill(ring(x - L[0] * r * s * 0.6, y, r * 1.1, 0, TAU, r * 0.26), "#050607", 0.4);
+  const low = lit(norm([0, 0.35, -0.9]), c), C = lit(norm([L[0], 0.75, 0.1]), c); fill(m, rgbs(low)); if (r > 3) { g.save(); path(m); g.clip(); const u = r * 0.3; fill(broken([[x - r * 1.4, y - r * 1.5], [x + r * 1.4, y - r * 1.5], [x + r * 1.4, y - r * (0.52 - L[0] * 0.5)], [x + off(u), y - r * 0.5], [x - r * 1.4, y - r * (0.52 + L[0] * 0.5)], [x - r * 1.4, y - r * 1.5]], r * 0.22), rgbs(lerp3(low, C, 0.85))); hatch(m, { ang: 0.9, gap: 3.4, c: rgbs(low.map((v) => v * 0.55)), a: 0.4 }); g.restore(); } line(m, 0.9, rgbs(lerp3(C, P.edge, 0.4)), 0.5, 1);
+}
+/** The dial in the light of the hour. */
+function dialIn(S, t) {
+  const L = sunDir(S, t), P = S.light(t), C = [338, 520]; seed(24); const rim = [...ring(...C, 252, 0, Math.PI, 102), ...ring(C[0], C[1] + 38, 252, Math.PI, 0, 102)]; fill(rim, "#4c463b"); hatch(rim, { ang: 1.57, gap: 4.5, c: "#fbeecb", a: 0.3 }); g.save(); path(rim); g.clip(); g.globalAlpha = 0.6; const k = clamp(0.5 - L[0] * 0.5); g.fillStyle = grad(86, 0, 590, 0, [0, `rgba(5,7,10,${0.15 + 0.7 * (1 - k)})`], [0.5, "rgba(5,7,10,.55)"], [1, `rgba(5,7,10,${0.15 + 0.7 * k})`]); g.fillRect(80, 480, 520, 190); g.restore(); g.globalAlpha = 1; line([...rim, rim[0]], 1.7, "#fbeecb", 0.8); for (let i = 1; i < 26; i++) { const a = (i / 26) * Math.PI; line(ring(C[0] + Math.cos(a) * 252, C[1] + Math.sin(a) * 102 + 19, 6, 0, TAU, 9), 1.1, "#fbeecb", 0.5, 1); }
+  dialFace(...C, 102 / 252, 252, t, S.stone); gnomon(C[0], C[1], 128, t);
+  g.save(); path([...ring(...C, 252, Math.PI, TAU, 102), ...ring(C[0], C[1] + 38, 252, 0, Math.PI, 102)]); g.clip(); g.globalCompositeOperation = "multiply"; const top = [0, 1, 2].map((j) => clamp((P.sun[j] * Math.max(0.2, L[1]) * 1.25 + P.sky[j] * 1.05) * 235, 0, 255)); g.fillStyle = rgbs(top); g.fillRect(80, 410, 520, 260); g.restore(); g.globalAlpha = 1;
+}
+/** Grass that the wind goes over in waves. */
+function blades(S, P, T, list) { const ink = S.tint.map((c) => rgbs([1, 3, 5].map((i, j) => parseInt(c.slice(i, i + 2), 16) * (P.sky[j] * 0.95 + P.sun[j] * 0.42)))); for (const [x, y, h, lean, c, w] of list) { const gust = fbm(x * 0.006 - T * 0.34, y * 0.01 + T * 0.05, 2), b = (lean + gust * 1.15 + Math.sin(T * 2.3 + x * 0.13) * 0.045) * h; g.strokeStyle = ink[c]; g.globalAlpha = 0.9; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + b * 0.25, y - h * 0.62, x + b, y - h * (1 - Math.abs(b / h) * 0.25)); g.stroke(); if (S.ears && c === 0) { g.lineWidth = w * 1.9; g.globalAlpha = 0.75; g.beginPath(); g.moveTo(x + b * 0.82, y - h * 0.87); g.lineTo(x + b, y - h * (1 - Math.abs(b / h) * 0.25)); g.stroke(); } } g.globalAlpha = 1; }
+const tufts = (S, n, where, hmin, hmax) => { seed(S.seed + 9); const out = []; for (let i = 0; i < n; i++) { const [x, y] = where(); const m = 5 + Math.floor(rnd() * 8), h = mix(hmin, hmax, rnd() * rnd()); for (let j = 0; j < m; j++) out.push([x + off(5), y + off(2), h * (0.55 + rnd() * 0.6), S.wind + off(0.38), Math.floor(rnd() * 4), 0.7 + rnd() * 0.9]); } return out.sort((a, b) => a[1] - b[1]); };
+/** The edges of the foot, where grass hides the join between stone and soil. */
+const byFoot = (S) => () => { const e = S.foot[rnd() < 0.5 ? 0 : S.foot.length - 1], i = Math.floor(rnd() * (e.length - 1)), u = rnd(); return [mix(e[i][0], e[i + 1][0], u), mix(e[i][1], e[i + 1][1], u) + rnd() * rnd() * 110 + 4]; };
+/** Clouds' shadows going over the land. Few points, drawn large: they have soft edges anyway. */
+function passing(S, T, strength, size, speed, from = 30) {
+  const G = survey(S), n = 140, p = (S.veil ??= { c: sheetOf(n), at: -1 }), x2 = p.c.getContext("2d"), img = (p.img ??= x2.createImageData(n, n)), d = img.data; for (let r = 0; r < 110; r++) for (let c = 0; c < n; c++) { const i = (r * 5 + 2) * N + c * 5 + 2, z = G.D[i], k = (r * n + c) * 4; if (!z || z < from) { d[k + 3] = 0; continue; } const x = ((c * 5 - 348) / F) * z, v = soft(fbm(x / size - T * speed, z / size + T * speed * 0.4, 3), -0.02, 0.13) * clamp((z - from) / from) * Math.exp(-z / (S.haze * 3)); d[k] = 8; d[k + 1] = 12; d[k + 2] = 20; d[k + 3] = v * strength * 255; } x2.putImageData(img, 0, 0); g.drawImage(p.c, 0, 0, 700, 700);
+}
+
+// ---- 1. a broken coast under a sky that lets little through
+const COAST = { eye: 268, far: 6000, haze: 1500, thick: 0.95, seed: 61, wind: 0.3, sea: -34, drift: 0.05, rock: [126, 120, 110], lichen: [190, 168, 84], soil: [92, 92, 62], stone: { key: "coast", stone: "#716b5e", ink: "#fbeecb", bronze: "#dfa244" }, tint: ["#a9a473", "#6f7b4c", "#8a8f5c", "#4d5b3c"],
+  foot: [[[-6, 598], [40, 604], [90, 640], [130, 672], [190, 708]], [[520, 708], [580, 664], [630, 622], [670, 610], [706, 596]]], height: (t) => (mix(36, 5, t * t) * Math.PI) / 180,
+  light(t) { const k = soft(t, 0.45, 1); return { sun: lerp3([1.25, 1.17, 1.02], [1.5, 0.86, 0.44], k), sky: lerp3([0.44, 0.5, 0.55], [0.3, 0.32, 0.43], k), haze: lerp3([142, 156, 160], [96, 88, 104], k), glow: lerp3([226, 220, 196], [236, 150, 84], k), edge: lerp3([236, 232, 214], [248, 206, 160], k), cloud: lerp3([92, 106, 116], [52, 54, 74], k) }; },
+  /** how far into the land a place is; the shore goes in and out at every size */
+  inland(x, z) { const w = fbm(x / 420 + 4.2, z / 420 + 1.1, 3) * 620 + fbm(x / 95, z / 95 + 8, 4) * 130 + fbm(x / 22, z / 22, 3) * 20; return x - 34 - z * 0.035 + w * clamp(z / 260, 0, 1); },
+  at(x, z, rough) { const q = this.inland(x, z), n = rough ? 3 : 6; let h = this.sea; if (q > -70) { const step = 0.5 + 0.5 * noise(x / 60 + 9, z / 60), cliff = 30 + 26 * noise(x / 330, z / 330 + 4) + q * 0.05; const u = clamp((q + 4) / (7 + 16 * step)), a = Math.pow(u, 0.62), ledge = a * 5 + fbm(x / 30, z / 30, 2) * 1.2, shelf = (Math.floor(ledge) + Math.pow(ledge - Math.floor(ledge), 3)) / 5; h = this.sea + cliff * mix(a, shelf, 0.55) * (u > 0 ? 1 : 0) + (u > 0 ? fbm(x / 14, z / 14, n) * 9 * (1 - u * 0.66) : 0) + ridge(x / 170, z / 170, n) * 15 * u;
+      if (q < 6) { const s = noise(x / 19 + 30, z / 19) - 0.66 - clamp(-q / 70) * 0.13; if (s > 0) h = Math.max(h, this.sea + Math.min(1, s * 11) * (9 + 30 * noise(x / 60, z / 60)) + fbm(x / 5, z / 5, 3) * 6); } }
+    const r = Math.hypot(x * 1.15, z), k = soft(r, 9, 40); return k >= 1 ? Math.max(this.sea, h) : mix(-2.15 - r * 0.07 + fbm(x / 3, z / 3, 4) * 0.8, Math.max(this.sea, h), Math.pow(k, 1.5)); },
+  sky(c, r, t, { P, to, near, haze, v }) { const q = 1 / (v[1] + 0.13), x = v[0] * q * 1.5 + t * 1.1, y = q * 1.9, a = fbm(x + fbm(x, y, 2) * 1.4, y, 6), b = fbm(x + 0.1, y - 0.24, 4), cover = soft(a, -0.2, 0.06), edge = clamp((b - a) * 3.4 + 0.42), low = soft(r, 120, 262), body = lerp3(P.cloud, lerp3(P.haze, P.glow, clamp(near * 1.5)), clamp(edge * 0.62 + near * 0.28)), gap = lerp3(lerp3([128, 150, 160], P.haze, 0.3), P.glow, clamp(near * 1.9)); let C = lerp3(gap, body, cover * 0.94); C = lerp3(C, haze, low * 0.72); const disc = clamp((to - 0.99905) * 9000) * (1 - cover * 0.97) * 0.9; return lerp3(C, [255, 246, 218], clamp(disc)); },
+  stuff(x, y, z, n, t, sea, { to, L, P }) { if (sea) { const q = this.inland(x, z), sw = Math.sin(z * 0.16 + fbm(x / 60, z / 60, 2) * 9 + x * 0.03) * 0.5 + 0.5, f = soft(q + fbm(x / 7, z / 7, 3) * 26, -24, 3) * 0.95 + soft(fbm(x / 26 + 5, z / 9, 4), 0.14, 0.3) * 0.22, a = lerp3([44, 66, 72], [86, 108, 106], sw * 0.4); return lerp3(lerp3(a, [190, 196, 184], Math.pow(to, 14) * 0.85), [214, 218, 206], clamp(f)); }
+    const st = Math.sin(y * 1.1 + fbm(x / 20, z / 20, 3) * 9) * 0.5 + 0.5, bare = lerp3([104, 96, 88], [150, 136, 116], st * 0.6 + noise(x / 4, y / 2) * 0.4), wet = soft(y, this.sea + 7, this.sea + 1.5), g1 = lerp3([92, 98, 58], [134, 122, 76], clamp(fbm(x / 18, z / 18, 4) * 2.4 + 0.5)), k = soft(n[1], 0.66, 0.88) * soft(y, this.sea + 12, this.sea + 24); return lerp3(lerp3(bare, [42, 44, 46], wet * 0.75), g1, k); },
+  /** the swell: where water shows, a stroke that rises and goes with it */
+  live(t, T, P) { const G = survey(this); if (!this.swell) { seed(5); this.swell = []; for (let i = 0; i < 9000 && this.swell.length < 1500; i++) { const x = rnd() * 700, y = 270 + Math.pow(rnd(), 1.25) * 250, j = Math.round(y) * N + Math.round(x); if (!G.M[j] || !G.M[j + Math.min(4, 699 - Math.round(x))]) continue; const z = G.D[j], X = ((x - 350) / F) * z, q = this.inland(X, z); this.swell.push([x, y, z, X, soft(q, -46, -2), rnd(), fbm(X / 60, z / 60, 2) * 9 + X * 0.03]); } }
+    const L = sunDir(this, t); for (const [x, y, z, X, foam, r, ph] of this.swell) { const a = z * 0.16 + ph + T * 0.62, s = Math.sin(a), up = Math.pow(s * 0.5 + 0.5, 2.5), az = (x - 350) / F, away = Math.exp(-Math.pow((az - L[0] / Math.max(0.15, L[2])) * 2.1, 2)), A = foam > 0.02 ? foam * (0.16 + 0.75 * Math.pow(Math.sin(a * 0.5 + r * 2) * 0.5 + 0.5, 2)) : 0.07 + up * (0.2 + 0.5 * away); if (A < 0.05) continue; const l = (foam > 0.02 ? 5 : 7) + (r * r * 1500) / (z + 22), yy = y + Math.cos(a) * Math.min(2.6, 130 / z); g.globalAlpha = A; g.strokeStyle = foam > 0.02 ? "#e9ebdd" : rgbs(lerp3(P.edge, P.glow, 0.5)); g.lineWidth = 0.7 + Math.min(1.5, 60 / z); g.beginPath(); g.moveTo(x - l / 2, yy); g.quadraticCurveTo(x + (r - 0.5) * l * 0.5, yy + (r - 0.62) * Math.min(3.4, 190 / z), x + l / 2, yy + (r * 7 % 1 - 0.5) * 1.6); g.stroke(); } g.globalAlpha = 1; } };
+
+// ---- 2. dry hills, a day from morning to evening. The sun is above the picture or beside it
+const HILLS = { eye: 236, far: 9000, haze: 2100, thick: 0.9, seed: 27, wind: 0.12, drift: 0.02, ears: true, tall: 60, rock: [158, 140, 112], lichen: [204, 140, 62], soil: [126, 104, 70], stone: { key: "hills", stone: "#7d715c", ink: "#fbeecb", bronze: "#dfa244" }, tint: ["#d8c596", "#a8946a", "#bfa878", "#7d7350"],
+  foot: [[[-6, 566], [34, 578], [70, 612], [120, 650], [196, 708]], [[470, 712], [548, 690], [604, 648], [650, 598], [706, 574]]], height: (t) => (mix(7, 62, Math.sin(Math.PI * (0.03 + 0.94 * t))) * Math.PI) / 180,
+  light(t) { const k = Math.pow(Math.abs(t - 0.5) * 2, 2.2), e = t > 0.5; return { sun: lerp3([1.12, 1.05, 0.9], e ? [1.5, 0.86, 0.42] : [1.34, 1, 0.66], k), sky: lerp3([0.4, 0.45, 0.52], e ? [0.3, 0.31, 0.44] : [0.35, 0.41, 0.5], k), haze: lerp3([176, 182, 172], e ? [150, 116, 112] : [168, 166, 160], k), glow: lerp3([216, 212, 186], e ? [240, 162, 92] : [242, 208, 150], k), edge: lerp3([250, 238, 206], e ? [255, 214, 158] : [255, 234, 190], k), top: lerp3([92, 126, 142], e ? [58, 70, 104] : [88, 118, 138], k) }; },
+  path: (z) => 3.2 + z * 0.16 + Math.sin(z / 19 + 0.6) * 5.5 * clamp(z / 40) + fbm(z / 11, 3, 3) * 6 * clamp(z / 50),
+  at(x, z, rough) { const n = rough ? 3 : 6, w = fbm(x / 520 + 2, z / 520, 3), big = ridge(x / 1150 + w * 0.7 + 3.1, z / 1150 + w * 0.7, n), far = clamp((z - 300) / 2600), r = Math.hypot(x, z); let h = -58 + w * 70 + big * (34 + far * 330) + fbm(x / 90, z / 90, n) * 17 + Math.exp(-Math.pow((x + 120 + z * 0.1) / 90, 2) - Math.pow((z - 210) / 130, 2)) * 48; h += fbm(x / 9, z / 9, rough ? 1 : 3) * 1.1; const k = Math.pow(soft(r, 34, 210), 0.9); if (k < 1) { const p = Math.abs(x - this.path(z)), track = Math.exp(-Math.pow(p / (0.9 + z * 0.006), 4)); h = mix(-2.25 - r * 0.052 + fbm(x / 26, z / 26, 2) * 2.4 * clamp(r / 20) + fbm(x / 6, z / 6, 3) * 0.7 - track * 0.22, h, k); } return h; },
+  sky(c, r, t, { P, v, near, haze }) { const q = 1 / (v[1] + 0.16), x = v[0] * q * 1.1 + t * 0.9, y = q * 1.25, a = fbm(x * 0.55 + fbm(x, y, 2) * 0.9, y * 1.9, 6), veil = soft(a, 0.0, 0.24) * 0.62; let C = lerp3(P.top, haze, Math.pow(clamp(r / 200), 1.25)); C = lerp3(C, P.glow, near * 0.5); return lerp3(C, lerp3(P.haze, P.edge, 0.5), veil); },
+  stuff(x, y, z, n) { const p = z < 130 ? Math.exp(-Math.pow(Math.abs(x - this.path(z)) / (0.85 + z * 0.006), 4)) * (1 - soft(z, 80, 125)) : 0, v = fbm(x / 46, z / 46, 4), dry = lerp3([122, 104, 70], [172, 150, 102], clamp(v * 2.6 + 0.45)), scrub = soft(fbm(x / 70 + 9, z / 70, 5) + (0.94 - n[1]) * 0.9, 0.03, 0.17), C = lerp3(dry, [84, 88, 56], scrub * 0.82), bare = soft(0.9 - n[1], 0.06, 0.22) * soft(fbm(x / 13, y / 5 + z / 13, 3), 0, 0.15); const near = (1 - soft(z, 40, 90)) * soft(-fbm(x / 4.5, z / 4.5 + 3, 4), -0.03, 0.1); return lerp3(lerp3(lerp3(C, [178, 156, 128], bare * 0.8), lerp3([128, 104, 76], [160, 138, 108], noise(x * 2, z * 2)), near * 0.8), [188, 164, 124], p * 0.85); },
+  things(t, { G, L, P, at }) { const put = (x, z) => { const h = this.at(x, z), X = 350 + (F * x) / z, Y = this.eye - (F * h) / z, i = clamp(Math.round(Y) + 1, 0, 699) * N + clamp(Math.round(X), 0, 699); return X > -40 && X < 740 && G.D[i] && Math.abs(G.D[i] - z) < z * 0.13 + 1.5 ? [X, Y, F / z] : null; }, li = (a, k) => a.map((v, j) => v * (P.sun[j] * k + P.sky[j])), list = [];
+    seed(77); for (let i = 0; i < 1500; i++) { const z = 30 * Math.pow(42, rnd()), x = off(0.72) * z, d = fbm(x / 130 + 2, z / 130 + 5, 4); if (d < 0.02 + (z < 60 ? 0.06 : 0) || Math.abs(x - this.path(z)) < 4 && z < 130) continue; list.push([x, z, "tree", 2.3 + rnd() * 2.6, rnd() * 1e6]); }
+    // the wall: what is left of it, over the slope on the left; some of its stones lie beside it
+    seed(8); for (let i = 0; i < 46; i++) { const u = i / 45, x = mix(-10.5, 2.6, u) + fbm(u * 6, 1, 3) * 2.4, z = mix(12.5, 27, u) + fbm(u * 5, 9, 3) * 3, up = clamp(0.78 + fbm(u * 3 + 3.4, 4, 2) * 2.1 + off(0.09) - (noise(u * 9, 2) > 0.74 ? 0.5 : 0), 0.12, 1.35); list.push([x, z, "wall", up, i]); if (rnd() < 0.55) list.push([x + off(2.6), z - 0.4 - rnd() * 2.2, "bit", 0.07 + rnd() * rnd() * 0.24, i]); } for (let i = 0; i < 130; i++) { const z = 7 + rnd() * rnd() * 50, x = off(0.66) * z; if (Math.abs(x - this.path(z)) > 1.4) list.push([x, z, "bit", 0.04 + Math.pow(rnd(), 6) * 0.3, i + 90]); }
+    for (const [x, z, s, k] of [[-7.6, 14.2, 4.3, 5], [1.5, 52, 3.4, 21], [5.2, 47, 4.2, 40], [30, 62, 4.6, 33], [-21, 40, 3.9, 9], [-15, 46, 4.6, 14], [25, 66, 3.6, 12]]) list.push([x, z, "tree", s, k]); list.sort((a, b) => b[1] - a[1]); const cot = Math.min(4.2, L[1] > 0 ? Math.hypot(L[0], L[2]) / L[1] : 4);
+    for (const [x, z, kind, size, sd] of list) { const q = put(x, z); if (!q) continue; const [X, Y, k] = q, fog = clamp((1 - Math.exp(-Math.pow(z / this.haze, 0.9))) * this.thick), C = (a, v, al) => rgbs(lerp3(li(a, v), P.haze, fog), al), H = Math.hypot(L[0], L[2]) || 1, dx = (-L[0] / H) * size * cot * 0.8, dz = (-L[2] / H) * size * cot * 0.8, e = z + dz > 6 ? put(x + dx, z + dz) : null; seed(sd + 3);
+      const sx = (e ? e[0] : X + dx * k) - X, sy = clamp((e ? e[1] : Y - dz * 0.1 * k) - Y, -size * k, size * k);
+      if (kind === "tree") { const R = size * k; for (let j = 0; j < 4; j++) fill(ring(X + sx * (0.15 + j * 0.24), Y + sy * (0.15 + j * 0.24), R * (0.26 + 0.08 * j), 0, TAU, R * 0.13), rgbs(mul(at(X, Y + 2), [0.36, 0.37, 0.46])), 0.34); if (R < 3) { fill(ring(X, Y - R * 0.5, R * 0.55), C([70, 78, 54], 0.5), 0.9); continue; }
+        // an olive: a trunk in two or three twisted parts, a silver crown with holes in it
+        const tw = R > 14; for (let j = 0; j < (tw ? 3 : 1); j++) { const o = (tw ? (j - 1) * 0.15 : 0) * R + off(0.05) * R, p = limb([[X + o * 0.45, Y + R * 0.02], [X - o * 0.12 + off(R * 0.03), Y - R * 0.17], [X + o * 0.9, Y - R * 0.34], [X + o * 1.9, Y - R * 0.62]], [R * 0.062, R * 0.036, R * 0.03, R * 0.014]); fill(p, C([92, 78, 62], 0.35)); if (tw) hatch(p, { ang: 1.45 + off(0.2), gap: 2.4, c: C([190, 170, 140], 0.8), a: 0.5 }); }
+        const puffs = Array.from({ length: R > 40 ? 19 : R > 9 ? 9 : 5 }, () => { const a = rnd() * TAU, d = Math.sqrt(rnd()); return [X + Math.cos(a) * d * R * 0.52, Y - R * 0.74 - Math.sin(a) * d * R * 0.3, R * (R > 40 ? 0.1 + rnd() * 0.12 : 0.16 + rnd() * 0.15)]; }); for (const [a, b, r] of puffs) fill(broken(ring(a, b, r, 0, TAU, r * 0.8).filter((_, j) => j % 2 === 0), r * 0.25), C([74, 84, 60], 0.34), 0.9);
+        g.lineCap = "round"; const m = clamp(R * 11, 24, 1300); for (let j = 0; j < m; j++) { const [a, b, r] = puffs[j % puffs.length], q2 = rnd() * TAU, d = Math.sqrt(rnd()) * r * 1.12, u = Math.cos(q2) * d, v = Math.sin(q2) * d * 0.85, lit = clamp(0.42 + (u * L[0] - v * (0.35 + L[1] * 0.6)) / r * 0.75); stroke(a + u, b + v, off(1.3) - 0.5, clamp(R * 0.1, 1.5, 7), clamp(R * 0.035, 0.6, 1.5), C(lerp3([66, 78, 54], [178, 184, 146], lit), 0.15 + lit * 0.95), 0.95); } }
+      else { const w = (kind === "wall" ? 0.98 : size * 1.2) * k, h = size * k; if (kind === "wall") { const y0 = Y + 0.12 * k, face = broken([[X - w * 0.62, y0], [X - w * 0.6, y0 - h], [X + w * 0.1, y0 - h - off(0.16 * k)], [X + w * 0.62, y0 - h + off(0.14 * k)], [X + w * 0.62, y0], [X - w * 0.62, y0]], 0.07 * k); const sh = [[X - w * 0.6, y0], [X + w * 0.6, y0], [X + w * 0.6 + sx, y0 + Math.max(sy, -0.5)], [X - w * 0.6 + sx, y0 + Math.max(sy, -0.5)]]; fill(sh, rgbs(mul(at(X, Y + 3), [0.4, 0.4, 0.48])), 0.35); const v = 0.2 + Math.abs(L[0]) * 0.22; fill(face, C([92, 78, 62], v)); let yy = y0; while (yy > y0 - h + 0.1 * k) { const ch = (0.17 + rnd() * 0.14) * k; let xx = X - w * 0.6; while (xx < X + w * 0.55) { const cw = (0.2 + rnd() * 0.36) * k, tp = Math.max(yy - ch, y0 - h - 0.1 * k), o = () => off(0.035 * k), p = broken([[xx + 0.02 * k, yy + o()], [xx + cw * 0.5, yy + o()], [xx + cw, yy + o()], [xx + cw + o(), tp + o()], [xx + cw * 0.5, tp + o()], [xx + o(), tp + o()], [xx + 0.02 * k, yy]], 0.05 * k); fill(p, C(lerp3([112, 98, 80], [188, 168, 136], rnd()), v + off(0.06)), 0.9); line(p, 0.6, C([62, 50, 40], 0.1), 0.6, 1); if (tp < y0 - h + ch * 0.6) stroke(xx + cw / 2, tp + 0.02 * k, off(0.08), cw * 0.9, 0.05 * k, C([212, 192, 156], 0.35 + L[1] * 0.7), 0.85); xx += cw; } yy -= ch; } }
+        else { stone(X, Y, Math.max(w, 0.8), (n, a) => lerp3([0, 1, 2].map((q) => a[q] * (P.sun[q] * clamp(n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) + P.sky[q] * (0.95 + 0.2 * n[1]) + P.sun[q] * 0.2)), P.haze, fog), L, P, [150, 132, 106]); } } } g.globalAlpha = 1;
+    // dry tufts on the near slope
+    seed(55); const spots = []; for (let i = 0; i < 2600; i++) { const x = rnd() * 700, y = 250 + rnd() * 400, z = G.D[Math.round(y) * N + Math.min(699, Math.round(x))]; if (!z || z > 70) continue; if (Math.abs(((x - 350) / F) * z - this.path(z)) < 1.1 + z * 0.008 || fbm(((x - 350) / F) * z / 4.5, z / 4.5 + 3, 4) < off(0.07) - 0.025) continue; spots.push([x, y, z]); } spots.sort((a, b) => b[2] - a[2]); for (const [x, y, z] of spots) { const h = ((0.2 * F) / z) * (0.4 + rnd() * rnd() * 1.6), C = at(x, y); for (let j = 0; j < 4; j++) { g.strokeStyle = rgbs(j % 2 ? C.map((v) => v * 1.3 + 14) : C.map((v) => v * 0.55)); g.globalAlpha = 0.72; g.lineWidth = clamp(18 / z, 0.6, 1.4); const o = off(h * 0.4); g.beginPath(); g.moveTo(x + off(2), y); g.quadraticCurveTo(x + o * 0.3, y - h * 0.6, x + o + h * 0.15, y - h); g.stroke(); } } g.globalAlpha = 1; },
+  live(t, T, P) { passing(this, T, 0.34, 420, 0.016, 60); } };
+
+// ---- 3. a pass on the moor, weather coming over it
+const MOOR = { eye: 262, far: 9000, haze: 1700, thick: 1, low: 420, seed: 92, wind: 0.5, sea: -31, drift: -0.35, rock: [112, 116, 122], lichen: [176, 182, 128], soil: [88, 74, 60], stone: { key: "moor", stone: "#666b6b", ink: "#f0eee0", bronze: "#d09a4a" }, tint: ["#b39a62", "#7d6a42", "#94804f", "#5c5238"],
+  foot: [[[-6, 548], [42, 560], [84, 600], [112, 642], [170, 708]], [[540, 708], [590, 660], [622, 606], [668, 584], [706, 566]]], height: (t) => (mix(27, 6.5, soft(Math.sin(Math.PI * t), 0.55, 0.98)) * Math.PI) / 180,
+  light(t) { const k = soft(t, 0.3, 1); return { sun: lerp3([1.34, 1.24, 1.02], [1.24, 0.95, 0.66], k), sky: lerp3([0.4, 0.46, 0.54], [0.27, 0.32, 0.42], k), haze: lerp3([140, 152, 162], [84, 94, 112], k), glow: lerp3([232, 228, 206], [214, 176, 130], k), edge: lerp3([226, 232, 230], [226, 212, 190], k), cloud: lerp3([86, 98, 114], [38, 45, 60], k) }; },
+  at(x, z, rough) { const n = rough ? 3 : 7, w = fbm(x / 800 + 1.7, z / 800, 3), v = Math.abs(x - z * 0.07 - w * 420) / (150 + z * 0.16), wall = soft(v, 0.35, 2.7), far = clamp((z - 250) / 1500), m = ridge(x / 980 + w * 0.5 + 8.4, z / 980 + 2.2, n); let h = -33 + fbm(x / 120, z / 120, n) * 24 + wall * (26 + m * (70 + 520 * far)) + far * far * m * 300; h += fbm(x / 7, z / 7, rough ? 1 : 3) * 1.2; h = Math.max(this.sea, h); const r = Math.hypot(x, z), k = soft(r, 9, 85); return k >= 1 ? h : mix(-2.1 - r * 0.075 + fbm(x / 5, z / 5, 5) * 2, h, k); },
+  sky(c, r, t, { P, v, to, near, haze }) { const q = 1 / (v[1] + 0.11), x = v[0] * q * 1.25 - t * 1.7, y = q * 1.15, w = fbm(x * 0.7, y * 0.7 + 4, 3), a = fbm(x + w * 1.8, y + w, 6), b = fbm(x + w * 1.8 + 0.12, y + w - 0.3, 4), in_ = soft(t * 1.35 - (c / 700) * 0.75 - r / 1500 + a * 0.9, -0.05, 0.55), cover = clamp(soft(a, -0.17, 0.05) + in_ * 0.6), edge = clamp((b - a) * 3.8 + 0.4), gap = lerp3(lerp3([104, 134, 156], P.haze, 0.35), P.glow, clamp(near * 1.4)), body = lerp3(lerp3(P.haze, P.edge, edge * 0.5), P.cloud, clamp(0.3 + in_ * 0.75 - edge * 0.35)); let C = lerp3(gap, lerp3(body, P.glow, near * 0.35), cover * 0.96); C = lerp3(C, haze, soft(r, 150, 275) * 0.5); return lerp3(C, [255, 247, 222], clamp((to - 0.9988) * 7000) * (1 - cover * 0.9)); },
+  stuff(x, y, z, n, t, sea, { to }) { if (sea) return lerp3([70, 82, 92], [210, 206, 190], Math.pow(to, 6) * 0.7 + 0.12); const v = fbm(x / 34, z / 34, 5), heath = soft(fbm(x / 58 + 3, z / 58 + 8, 5), 0.0, 0.1), g1 = lerp3([104, 98, 62], [142, 124, 78], clamp(v * 2.5 + 0.5)), C = lerp3(g1, [96, 66, 76], heath * 0.72), bare = soft(0.97 - n[1], 0.12, 0.34) + soft(y, 110, 260) * 0.6; return lerp3(C, lerp3([92, 94, 100], [136, 136, 138], noise(x / 9, y / 3 + z / 9)), clamp(bare)); },
+  things(t, { G, L, P, at }) { // stones the ice left, and a pile of them that says where the path goes
+    const li = (n, a) => [0, 1, 2].map((j) => a[j] * (P.sun[j] * clamp(n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) + P.sky[j] * (0.55 + 0.45 * n[1]))), list = []; seed(14); for (let i = 0; i < 260; i++) { const x = rnd() * 700, y = 268 + rnd() * 330, z = G.D[Math.round(y) * N + Math.min(699, Math.round(x))]; if (!z || z > 160 || G.M[Math.round(y) * N + Math.min(699, Math.round(x))] || fbm(((x - 350) / F) * z / 12, z / 12, 3) < 0.01) continue; list.push([x, y, z, Math.min(24, ((0.14 + Math.pow(rnd(), 4) * 0.85) * F) / z)]); } list.sort((a, b) => b[2] - a[2]); for (const [x, y, z, r] of list) if (r > 1.6) stone(x, y, r, li, L, P, this.rock);
+    seed(55); const spots = []; for (let i = 0; i < 3600; i++) { const x = rnd() * 700, y = 262 + rnd() * 400, j = Math.round(y) * N + Math.min(699, Math.round(x)), z = G.D[j]; if (z && z < 80 && !G.M[j]) spots.push([x, y, z]); } spots.sort((a, b) => b[2] - a[2]); for (const [x, y, z] of spots) { const h = ((0.26 * F) / z) * (0.5 + rnd()), C = at(x, y), he = rnd() < 0.25; for (let j = 0; j < 4; j++) { g.strokeStyle = rgbs(he && j > 1 ? mul([170, 104, 132], P.sky.map((v, e) => v + P.sun[e] * 0.45)) : j % 2 ? C.map((v) => v * 1.35 + 12) : C.map((v) => v * 0.5)); g.globalAlpha = 0.72; g.lineWidth = clamp(18 / z, 0.6, 1.5); const o = off(h * 0.35) + h * 0.35; g.beginPath(); g.moveTo(x + off(2), y); g.quadraticCurveTo(x + o * 0.3, y - h * 0.6, x + o, y - h); g.stroke(); } } g.globalAlpha = 1; },
+  live(t, T, P) { passing(this, T, 0.5, 300, 0.03, 40);
+    // rain under the clouds, far off, on its way
+    const k = soft(t, 0.12, 0.85), G = survey(this); seed(3); g.lineCap = "round"; for (let i = 0; i < 230; i++) { const b = i % 5, u = rnd(), x0 = (b * 170 + k * 260 + T * 3.2 + u * 130) % 900 - 130, y0 = 40 + rnd() * 120, l = 60 + rnd() * 80, j = clamp(Math.round(y0 + l), 0, 699) * N + clamp(Math.round(x0 - l * 0.3), 0, 699); if (G.D[j] && G.D[j] < 900) continue; g.strokeStyle = rgbs(lerp3(P.haze, P.cloud, 0.4 + 0.5 * rnd())); g.globalAlpha = k * 0.3 * (0.5 + rnd() * 0.5); g.lineWidth = 1.2 + rnd() * 2.6; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x0 - l * 0.1, y0 + l * 0.5, x0 - l * 0.3, y0 + l); g.stroke(); } g.globalAlpha = 1; } };
+
+// ---- a picture: the two plates nearest to the time, one over the other, then what moves, then the rock and the dial
+const PLACES = [COAST, HILLS, MOOR], STEP = 0.05, LAST = Math.round(1 / STEP);
+/** In a worker: a plate for a place and a time, with the ground the first time. */
+if (typeof document === "undefined") onmessage = ({ data: [s, i] }) => { const S = PLACES[s], a = performance.now(), back = plate(S, i * STEP).transferToImageBitmap(), rock = front(S, i * STEP).transferToImageBitmap(), ground = S.told ? null : { D: S.ground.D, M: S.ground.M }; S.told = true; postMessage({ i, back, rock, ground, took: performance.now() - a }, [back, rock]); };
+</script>
+<script>
+const source = URL.createObjectURL(new Blob([document.getElementById("draw").textContent], { type: "text/javascript" }));
+/** The plates at hand, and one asked for at a time from the place's worker. */
+function plates(w, want) {
+  const S = w.S; if (!w.maker) { w.kept = new Map(); w.maker = new Worker(source); w.maker.onmessage = ({ data: p }) => { w.busy = false; w.took = p.took; if (p.ground) S.ground = p.ground; w.kept.set(p.i, p); w.at = -1; while (w.kept.size > 7) { const far = [...w.kept.keys()].sort((a, b) => Math.abs(b - w.near) - Math.abs(a - w.near))[0]; w.kept.get(far).back.close(); w.kept.get(far).rock.close(); w.kept.delete(far); } }; }
+  w.near = want[0]; const miss = want.find((i) => i <= LAST && !w.kept.has(i)); if (miss !== undefined && !w.busy) { w.busy = true; w.maker.postMessage([w.n, miss]); }
+}
+function picture(w, t, T) {
+  const S = w.S, i = Math.min(Math.floor(t / STEP + 1e-6), LAST - 1), k = t / STEP - i; plates(w, [i, i + 1, i + 2]); if (!w.kept.size) return;
+  const a = w.kept.get(i) ?? w.kept.get([...w.kept.keys()].sort((p, q) => Math.abs(p - i - k) - Math.abs(q - i - k))[0]), b = a.i === i && k > 0.01 ? w.kept.get(i + 1) : null, two = (n) => { g.globalAlpha = 1; g.drawImage(a[n], 0, 0, 700, 700); if (b) { g.globalAlpha = k; g.drawImage(b[n], 0, 0, 700, 700); } g.globalAlpha = 1; }, P = S.light(t);
+  g = w.x; g.setTransform(1000 / 700, 0, 0, 1000 / 700, 0, 0); two("back"); g.lineCap = "round"; S.live(t, T, P); two("rock");
+  const d = (w.dial ??= { c: sheetOf(1000), at: -1 }); if (d.at !== t) { d.at = t; on(d.c, 1000 / 700, () => { g.clearRect(0, 0, 700, 700); dialIn(S, t); }); } g.drawImage(d.c, 0, 0, 700, 700); S.grass ??= tufts(S, 130, byFoot(S), 12, S.tall ?? 48); g.lineCap = "round"; blades(S, P, T, S.grass);
+}
+const SCENES = [[COAST, "A. The broken coast", "Cliffs that the sea has taken apart, with the swell against them. The sun stays behind the clouds: a bright place, now and then an edge."], [HILLS, "B. The dry hills", "Olive trees, a path and what is left of a wall. A whole day, from VI to VI; the sun is above the picture or beside it, and only its light and shadows are in it."], [MOOR, "C. The pass on the moor", "Heather, stones the ice left, and weather that comes over while the time goes. The sun is low behind the mountains."]];
+const main = document.querySelector("main"), t = document.getElementById("t"), play = document.getElementById("play"), views = [], make = (k, s) => Object.assign(document.createElement(k), s && { textContent: s }), still_ = matchMedia("(prefers-reduced-motion: reduce)");
+for (const [S, n, w] of SCENES) { const f = make("figure"), c = make("canvas"), cap = make("figcaption"); c.width = c.height = 1000; c.setAttribute("role", "img"); c.setAttribute("aria-label", n); cap.append(make("strong", n), make("span", w)); f.append(c, cap); main.append(f); views.push({ S, n: views.length, c, x: c.getContext("2d"), seen: false, at: -1, ms: [] }); }
+views.forEach((v) => new IntersectionObserver((es) => { v.seen = es.at(-1).isIntersecting; v.at = -1; }).observe(v.c));
+let timer = 0, before = 0; const stop = () => { clearInterval(timer); timer = 0; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); };
+t.addEventListener("input", stop);
+play.addEventListener("click", () => { if (timer) return stop(); if (Number(t.value) >= 100) t.value = "0"; play.textContent = "Stop"; play.setAttribute("aria-pressed", "true"); const from = performance.now(), at = Number(t.value); timer = setInterval(() => { t.value = String(Math.min(100, at + (performance.now() - from) / 350)); if (Number(t.value) >= 100) stop(); }, 50); });
+/** Thirty pictures a second at most, and only of what is on the screen. */
+function frame(now) {
+  requestAnimationFrame(frame); if (now - before < 30) return; before = now; const v = Number(t.value) / 100, left = Math.round((1 - v) * 60); document.getElementById("o").textContent = `${60 - left}m of 1h · ${left}m left`;
+  for (const w of views) { if (!w.seen || (still_.matches && w.at === v)) continue; w.at = v; const a = performance.now(); picture(w, v, still_.matches ? 4 : now / 1000); w.ms.push(performance.now() - a); if (w.ms.length > 120) w.ms.shift(); }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

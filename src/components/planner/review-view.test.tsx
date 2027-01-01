@@ -6,6 +6,7 @@ import type { LogEntry } from "@/core/log";
 import { presetRange, REVIEW_PRESETS } from "@/core/review";
 import type { PlanInput } from "@/core/schema";
 import { COMMANDS } from "@/logic/commands";
+import { showEmptySections } from "@/logic/review-empty";
 import { ReviewView } from "./review-view";
 import { findInView } from "./view-find";
 
@@ -32,6 +33,8 @@ const title = () => screen.getByRole("heading", { level: 2 }).textContent;
 const preset = (name: string) => within(screen.getByRole("group", { name: "Dates to review" })).getByRole("button", { name });
 
 beforeEach(() => {
+  // (the sections with nothing to say are in review-empty.test.tsx)
+  showEmptySections(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 9, 12));
 });

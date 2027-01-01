@@ -4,6 +4,7 @@ import { emptyPlan } from "@/core/examples";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
+import { showEmptySections } from "@/logic/review-empty";
 import { ReviewView } from "./review-view";
 import { useKeylists } from "./roving";
 
@@ -25,6 +26,8 @@ function View() {
 const section = (title: string) => within(screen.getByRole("heading", { name: title }).closest("section")!);
 
 beforeEach(() => {
+  // (the sections with nothing to say are in review-empty.test.tsx)
+  showEmptySections(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 9, 8));
   vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);

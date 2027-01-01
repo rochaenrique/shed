@@ -17,11 +17,13 @@ import { livePlan } from "@/logic/archive";
 import { setBacklogLooked } from "@/logic/backlog-looked";
 import { keepTask, letGo, staleEmpty, staleLine, untouched } from "@/logic/stale";
 import { toggleDone } from "@/logic/log-edits";
-import { useBacklogLooked, useReviewTogether } from "./use-stores";
+import { allCaughtUp } from "@/logic/catch-up";
+import { emptyOnes, emptyText, showEmptySections } from "@/logic/review-empty";
+import { useBacklogLooked, useEmptySections, useReviewTogether } from "./use-stores";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import { DateField } from "./pickers";
-import { Empty, InsightSections, InsightSummary, Part, Searched, Section, type Shown, useHit, useInsights, useRows } from "./review-insights";
+import { Empty, InsightSections, InsightSummary, LeftOut, Part, Searched, Section, type Shown, useHit, useInsights, useRows } from "./review-insights";
 import { EventsGiving } from "./review-gives";
 import { backlogLine, isDone, reviewLists, triage } from "@/logic/review";
 import { askedRange, fromDay, reviewDates, toDay } from "@/logic/review-range";
@@ -35,7 +37,7 @@ import { MoreSections } from "./review-more";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "@/logic/session";
 import type { FreeAnswer } from "@/logic/free-check";
-import { useToday } from "./use-now";
+import { useNow, useToday } from "./use-now";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
 import { TaskName } from "./task-name";
 import { Lit, LitSearch } from "./lit";
@@ -98,9 +100,15 @@ export function ReviewView({
   const index = searching ? indexOf({ shown, live, log, sched, r, stale: allStale.map((s) => s.w), today }) : null;
   const found = index && reviewFound(find.query, index, (x) => info(x.workId, x.name).project);
 
+  const now = useNow();
+  const empty = emptyOnes({ x: shown.x, more: shown.more, today: shown.today, lists: r, stale: allStale.length, paces: pacesOf(live, log).length, caughtUp: allCaughtUp(live, sched, log, today, now), sched });
+  const showsEmpty = useEmptySections();
+  const leftOut = new Set(showsEmpty ? [] : empty.map((e) => e.id));
+
   return (
     <LitSearch by={find.lits}>
     <Searched value={found}>
+    <LeftOut value={leftOut}>
     <div ref={top} className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
       {find.bar}
       <div className="flex items-center gap-1">
@@ -165,6 +173,19 @@ export function ReviewView({
 
       <Lists inputs={inputs} sched={sched} r={r} stale={allStale} info={info} onOpen={onOpen} today={today} own={own} together={together} when={when} thisWeek={preset?.key === "this-week"} setStatus={setStatus} onArchive={(id) => update(letGo([id], today))} onKeep={(id) => update((d) => keepTask(d, id, today))} onDone={(id) => record(toggleDone(log, id, today))} />
 
+      {!found && empty.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-1.5 border-t border-border/60 pt-3 text-xs text-muted-foreground" data-testid="empty-sections">
+          <button type="button" aria-expanded={showsEmpty} className="underline decoration-dotted underline-offset-3 hover:text-foreground hover:decoration-solid" title={showsEmpty ? "Leave them out again" : "Show them too, each in its place"} onClick={() => showEmptySections(!showsEmpty)}>
+            {showsEmpty ? `Hide the ${emptyText(empty.length)}` : `${emptyText(empty.length)}, not shown`}
+          </button>
+          {empty.map((e) => (
+            <button key={e.id} type="button" data-left-out={showsEmpty ? undefined : e.id} className="hover:text-foreground hover:underline" title="Show it" onClick={() => runCommand(`review-${e.id}`)}>
+              · {e.name}
+            </button>
+          ))}
+        </p>
+      )}
+
       {sched && !found && (
         <div className="flex items-center gap-2 border-t border-border/60 pt-3">
           <Button size="sm" onClick={() => acceptPlan(record, sched, today)} title="Keep this plan from today on: later re-plans move as little of it as they can">
@@ -173,6 +194,7 @@ export function ReviewView({
         </div>
       )}
     </div>
+    </LeftOut>
     </Searched>
     </LitSearch>
   );

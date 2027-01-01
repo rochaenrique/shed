@@ -7,6 +7,7 @@ import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { COMMANDS } from "@/logic/commands";
+import { showEmptySections } from "@/logic/review-empty";
 import { ReviewView } from "./review-view";
 import type { FreeAnswer } from "@/logic/free-check";
 import { useKeylists } from "./roving";
@@ -50,6 +51,8 @@ const table = (name: string) => within(screen.getByRole("table", { name }));
 const summary = () => screen.getByTestId("review-summary").textContent;
 
 beforeEach(() => {
+  // (the sections with nothing to say are in review-empty.test.tsx)
+  showEmptySections(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 9, 12));
   // jsdom lays nothing out: every element counts as shown

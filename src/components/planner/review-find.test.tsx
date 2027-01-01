@@ -8,6 +8,7 @@ import { createNodeSolver } from "@/core/solver-node";
 import { score } from "@/core/palette";
 import { COMMANDS } from "@/logic/commands";
 import { REVIEW_SECTIONS } from "@/logic/review-sections";
+import { showEmptySections } from "@/logic/review-empty";
 import { ReviewView } from "./review-view";
 import { findInView } from "./view-find";
 
@@ -30,6 +31,8 @@ const parts = () => [...document.querySelectorAll<HTMLElement>("[data-review-sec
 const at = () => document.querySelector<HTMLElement>("[data-find-current]");
 
 beforeEach(() => {
+  // (the sections with nothing to say are in review-empty.test.tsx)
+  showEmptySections(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${TODAY}T10:00:00`));
   Element.prototype.scrollIntoView = vi.fn();

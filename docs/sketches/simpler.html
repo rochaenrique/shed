@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simpler views: proposals</title>
+<style>
+  :root { color-scheme: dark; --bg: #0c1013; --card: #12171b; --soft: #1a2026; --line: #2a3138; --fg: #dde1e5; --dim: #98a1a9; --faint: #7c858d; --sky: #7dd3fc; --ok: #5bd6a0; --warn: #f2c46d; --bad: #f59a9a; }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; background: #07090b; color: var(--fg); font: 13px/1.45 "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace; }
+  button, input, select, textarea { font: inherit; color: inherit; } button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+  header.page { position: sticky; top: 0; z-index: 9; background: #07090b; border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; } .pick > span { color: var(--dim); margin-right: 6px; font-size: 11px; }
+  .pick button { background: none; border: 1px solid transparent; height: 28px; padding: 0 10px; color: var(--dim); } .pick button:hover { color: var(--fg); } .pick button[aria-pressed=true] { color: var(--fg); background: var(--soft); border-color: var(--line); }
+  .top button[aria-pressed=true] { border-bottom-color: var(--sky); }
+  main { padding: 16px; } .about { max-width: 78ch; margin: 0 auto 12px; color: var(--dim); } .about b { color: var(--fg); font-weight: 600; }
+  .pane { margin: 0 auto; background: var(--bg); border: 1px solid var(--line); container: pane / inline-size; } .w-wide .pane { max-width: 900px; } .w-panel .pane { max-width: 460px; } .w-narrow .pane { max-width: 360px; }
+  .moved { text-align: center; color: var(--ok); font-size: 11px; margin: 8px 0; min-height: 16px; } .moved.bad { color: var(--warn); }
+
+  /* ---- one view for everything */
+  .ent { padding: 12px; } .crumb { display: flex; align-items: center; gap: 8px; height: 24px; color: var(--dim); font-size: 11px; } .crumb .path { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; } .kind { color: var(--fg); font-weight: 600; }
+  .icon { background: none; border: 0; height: 24px; min-width: 24px; padding: 0 5px; color: var(--dim); } .icon:hover { color: var(--fg); background: var(--soft); }
+  .name { display: flex; align-items: end; height: 46px; font-size: 16px; line-height: 1.3; font-weight: 600; } .name span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .state { height: 24px; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; color: var(--dim); } .state b { font-weight: 600; color: var(--fg); } .state.now b { color: var(--ok); } .state.warn b { color: var(--warn); } .state span { overflow: hidden; text-overflow: ellipsis; }
+  .acts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 34px; gap: 4px; margin: 6px 0 2px; }
+  .act { height: 42px; background: var(--soft); border: 1px solid var(--line); padding: 0 1px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.25; min-width: 0; } .act small { font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .act:hover { border-color: #47525c; } .act.main { background: #7dd3fc; border-color: #7dd3fc; color: #06222f; } .act.main small { color: #0b4259; } .act[aria-disabled=true] { background: none; color: #69727a; cursor: default; } .act[aria-disabled=true] small { color: #69727a; } .act[aria-disabled=true]:hover { border-color: var(--line); }
+  .why { height: 20px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .menu { position: absolute; right: 12px; z-index: 5; background: #181e23; border: 1px solid #3a444d; min-width: 230px; padding: 4px; box-shadow: 0 8px 30px #000a; } .menu button { display: flex; justify-content: space-between; width: 100%; height: 28px; align-items: center; background: none; border: 0; padding: 0 8px; text-align: left; } .menu button:hover { background: #262e35; } .menu kbd { font: inherit; font-size: 11px; color: var(--faint); } .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; } .menu .del { color: var(--bad); }
+  .sect { margin: 0; } .sect > h3 { margin: 0; height: 30px; display: flex; align-items: end; padding-bottom: 4px; font-size: 11px; font-weight: 600; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: center; height: 28px; border-bottom: 1px solid #171d21; } .row label, .row .l { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .row .v { height: 26px; width: 100%; text-align: left; background: none; border: 1px solid transparent; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } button.v:hover { border-color: var(--line); background: var(--soft); } input.v, select.v { border-color: var(--sky); background: var(--soft); outline: 0; }
+  .row .n { font-size: 11px; color: var(--faint); padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; } .row.own .n { color: var(--dim); } .row.off .l, .row.off .v { color: #69727a; } .row span.v { line-height: 24px; } .row.unset .v { color: var(--faint); }
+  .row .go { background: none; border: 1px solid var(--line); height: 22px; font-size: 11px; padding: 0 7px; margin-right: 2px; white-space: nowrap; } .row .go:hover { background: var(--soft); }
+  .jump { position: sticky; top: 49px; z-index: 3; background: var(--bg); display: flex; gap: 2px; height: 32px; align-items: center; border-bottom: 1px solid var(--line); margin-top: 4px; overflow: auto hidden; scrollbar-width: none; } .jump button { background: none; border: 0; height: 26px; padding: 0 7px; color: var(--dim); font-size: 12px; white-space: nowrap; } .jump button:hover { color: var(--fg); background: var(--soft); }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 26px; } .cols .sect { scroll-margin-top: 90px; } .cols .sect > div { height: calc(var(--rows) * 28px); } .cols .left { font-size: 11px; color: var(--faint); height: 28px; display: flex; align-items: center; }
+  @container pane (min-width: 720px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .acts { max-width: 560px; } .ent { padding: 16px 20px; } }
+  @container pane (max-width: 400px) { .row { grid-template-columns: 96px minmax(0, 1fr) auto; } .row .n { max-width: 92px; } .row .l { font-size: 11px; } }
+
+  /* ---- review */
+  .rev { padding: 0; } .find { display: flex; gap: 8px; padding: 10px 16px 0; } .find input { flex: 1; min-width: 0; height: 28px; background: var(--card); border: 1px solid var(--line); padding: 0 8px; }
+  .whereami { position: sticky; top: 49px; z-index: 4; background: var(--bg); display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; border-bottom: 1px solid var(--line); } .whereami .here { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .whereami b { font-weight: 600; } .whereami .sep { color: var(--faint); margin: 0 6px; }
+  .link { background: none; border: 0; padding: 0; color: var(--dim); text-align: left; } .link:hover { color: var(--fg); text-decoration: underline; }
+  .parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); } .parts button { background: none; border: 0; border-bottom: 2px solid transparent; height: 46px; padding: 0 6px; color: var(--dim); } .parts button small { display: block; font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .parts button:hover { color: var(--fg); } .parts button[aria-pressed=true] { color: var(--fg); border-bottom-color: var(--sky); background: var(--card); }
+  .outline { display: none; } .revbody { min-width: 0; }
+  @container pane (min-width: 720px) { .withside { display: grid; grid-template-columns: 218px minmax(0, 1fr); align-items: start; } .outline { display: block; position: sticky; top: 86px; padding: 14px 0 14px 16px; } .outline h4 { margin: 12px 0 2px; font-size: 12px; } .outline h4:first-child { margin-top: 0; } .outline button { display: block; width: 100%; background: none; border: 0; border-left: 2px solid var(--line); text-align: left; padding: 2px 8px; color: var(--dim); font-size: 12px; } .outline button:hover { color: var(--fg); } .outline button[aria-current=true] { color: var(--fg); border-left-color: var(--sky); background: var(--soft); } }
+  .part { padding: 20px 16px 6px; } .part > h2 { margin: 0; font-size: 16px; } .part > h2 + p { margin: 0 0 4px; color: var(--dim); font-size: 12px; } .part + .part { border-top: 6px solid #07090b; }
+  .s { padding: 14px 0 6px; scroll-margin-top: 90px; } .s h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; } .s .says { margin: 0 0 4px; color: var(--dim); max-width: 62ch; } .s .says b { color: var(--fg); font-weight: 600; }
+  .line { display: flex; gap: 10px; align-items: center; min-height: 28px; border-top: 1px solid #1a2025; } .line > :first-child { flex: 1; min-width: 0; } .line .num { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; } .line { position: relative; } .line .num { min-width: 92px; text-align: right; } .line .mini { opacity: 0; display: flex; gap: 2px; position: absolute; right: 0; background: var(--bg); padding-left: 12px; } .line:hover .mini, .line:focus-within .mini { opacity: 1; } .mini button { background: var(--soft); border: 1px solid var(--line); height: 22px; font-size: 11px; padding: 0 7px; }
+  .bar { display: block; height: 6px; background: #20272d; margin-top: 2px; } .bar i { display: block; height: 100%; background: #4f9fca; }
+  .quiet { margin: 10px 0 14px; padding: 8px 10px; border: 1px dashed var(--line); color: var(--dim); font-size: 12px; } .quiet button { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; }
+  .prev { margin: 12px 16px 4px; border: 1px solid #35566a; background: #0f1a21; padding: 12px 14px; } .prev h2 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 2px; align-items: baseline; } .prev h2 button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 2px 8px 2px 0; margin-right: 8px; color: var(--dim); font-weight: 600; } .prev h2 button[aria-pressed=true] { color: var(--fg); border-bottom-color: var(--sky); } .prev ul { margin: 0; padding: 0; list-style: none; } .prev li { padding: 2px 0; display: grid; grid-template-columns: 92px minmax(0, 1fr); } .prev li span:first-child { color: var(--dim); }
+  .cards { display: grid; gap: 10px; padding: 10px 16px 18px; } @container pane (min-width: 620px) { .cards { grid-template-columns: 1fr 1fr; } } .cardb { text-align: left; background: var(--card); border: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; } .cardb:hover { border-color: #4b5862; } .cardb .t { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; } .cardb .t em { font: inherit; font-size: 11px; font-weight: 400; color: var(--faint); } .cardb .big { margin: 2px 0 4px; } .cardb .x { color: var(--dim); font-size: 12px; } .warnc { color: var(--warn); } .okc { color: var(--ok); }
+
+  /* ---- today */
+  .day { padding: 14px 16px 20px; } .dayhead { display: flex; align-items: center; gap: 8px; } .dayhead h2 { margin: 0; font-size: 18px; } .dayhead h2 span { color: var(--dim); font-weight: 400; } .grow { flex: 1; } .mainb { background: #7dd3fc; color: #06222f; border: 0; height: 32px; padding: 0 16px; font-weight: 600; } .mainb.on { background: #163527; color: var(--ok); border: 1px solid #2b6248; }
+  .sum { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 8px 0 6px; } .sum span { color: var(--dim); } .day .bar { height: 5px; margin-bottom: 14px; } .day .bar i { background: var(--ok); }
+  .t { } .item { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 32px; align-items: center; min-height: 50px; border-bottom: 1px solid #1a2025; padding: 4px 2px; cursor: default; } .item:hover { background: #10161a; } .item[aria-selected=true] { background: #111c23; box-shadow: inset 2px 0 0 var(--sky); }
+  .tick { width: 20px; height: 20px; border-radius: 50%; background: none; border: 1px solid #4b5660; color: transparent; padding: 0; line-height: 1; margin-left: 5px; } .tick:hover { color: var(--ok); border-color: var(--ok); } .item.done .tick { background: #1f5f45; border-color: #1f5f45; color: #dff8ec; } .item.done .ttl { color: var(--dim); text-decoration: line-through; text-decoration-color: #56616a; }
+  .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ttl .dot { display: inline-block; margin-right: 7px; } .note { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .note b { font-weight: 400; color: var(--warn); } .amt { font-variant-numeric: tabular-nums; padding: 0 6px; text-align: right; } .play { background: none; border: 0; height: 30px; width: 30px; color: var(--dim); padding: 0; } .play:hover { color: var(--ok); background: var(--soft); } .item.on .play { color: var(--ok); }
+  .more { position: absolute; right: 34px; bottom: 3px; display: none; gap: 2px; background: #10161a; padding-left: 10px; } .item[aria-selected=true] .more { background: #111c23; } .item:hover .more, .item[aria-selected=true] .more, .item:focus-within .more { display: flex; } .more button { background: var(--soft); border: 1px solid var(--line); height: 22px; font-size: 11px; padding: 0 7px; } .more button:hover { border-color: #56616a; }
+  .more .all { display: none; }
+  .item:hover .amt, .item[aria-selected=true] .amt, .item:focus-within .amt { align-self: start; padding-top: 1px; }
+  .sub { margin: 18px 0 2px; font-size: 11px; color: var(--dim); font-weight: 600; } .ev { grid-template-columns: 104px minmax(0, 1fr) auto; min-height: 32px; } .ev .tm { color: var(--dim); font-variant-numeric: tabular-nums; padding-left: 5px; } .ev .more { right: 4px; } .tl.item { grid-template-columns: 104px 30px minmax(0, 1fr) auto 32px; } .tl.ev { grid-template-columns: 104px 30px minmax(0, 1fr) auto; } .addrow { width: 100%; height: 40px; background: none; border: 0; border-bottom: 1px solid #1a2025; text-align: left; padding: 0 2px 0 9px; color: var(--dim); } .addrow:hover { color: var(--fg); background: #10161a; } .nowl { display: flex; align-items: center; gap: 8px; color: #f08c8c; font-size: 11px; height: 16px; } .nowl::after { content: ""; flex: 1; border-top: 1px solid #8a4141; }
+  .foot { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--dim); font-size: 12px; } .previewline { display: flex; gap: 10px; align-items: center; margin: 10px 0 0; padding: 5px 10px; background: #0f1a21; border: 1px solid #35566a; } .previewline button:first-child { flex: 1; text-align: left; } .prog { position: relative; }
+  @container pane (max-width: 420px) { .item:not(.ev) .more button { display: none; } .item:not(.ev) .more .all { display: block; } .item:not(.ev) .more { padding-left: 4px; } .tl.item { grid-template-columns: 46px 28px minmax(0, 1fr) auto 30px; } .tl.ev { grid-template-columns: 46px 28px minmax(0, 1fr) auto; } .ev { grid-template-columns: 92px minmax(0, 1fr) auto; } .tl .to { display: none; } .whereami .range { display: none; } .prev li { grid-template-columns: 78px minmax(0, 1fr); } .parts button { font-size: 12px; } }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<header class="page">
+  <div class="pick top" data-k="what"><button data-v="one">One view for everything</button><button data-v="review">Review</button><button data-v="today">Today</button></div>
+  <div class="pick" data-k="look" id="looks"></div>
+  <div class="pick" data-k="width"><span>Width</span><button data-v="wide">wide</button><button data-v="panel">460</button><button data-v="narrow">360</button></div>
+</header>
+<main></main>
+<script>
+// Proposals to pick from (docs/simpler.md). Everything in it is invented; nothing is loaded.
+const S = { what: "one", look: "a", width: "panel", ent: "task", state: 0, part: null, prev: "day", day: "list", sel: 0, run: null, done: new Set(), menu: false, msg: "", ed: {}, all: false, seen: false };
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) S[k] = k === "state" || k === "sel" ? Number(v) : v;
+const $ = (q, e = document) => e.querySelector(q), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ---- A. one view for everything. Six sections, always in this order, always with these rows
+const SECTIONS = [
+  ["When", ["Status", "When", "Deadline", "Starts", "Repeats", "Where", "Only while"]],
+  ["How long", ["Length", "Progress", "Blocks", "Pace"]],
+  ["Depends on", ["Waits for", "Waited for by", "Exam"]],
+  ["Sessions", ["Shortest", "Most a day", "Sitting", "Spread", "Mixing", "Time of day"]],
+  ["In the plan", ["Project", "Priority", "Essential", "Finish early"]],
+  ["Notes", ["Checklist", "Notes", "Link"]],
+];
+/** value, a note beside it, how it is changed (t: typed, a list: chosen), a small button */
+const r = (v, n = "", how = "t", go) => ({ v, n, how, go }), as = (label, x) => ({ ...x, label }), no = (why) => ({ v: "–", off: why }), unset = (v, n = "", how = "t", go) => ({ v, n, how, go, unset: true });
+const YES = ["Yes", "No"], DAY = ["Any time", "Morning", "Afternoon", "Evening"];
+const acts = (start, done, partly, skip, time) => ({ start, done, partly, skip, time });
+const ENT = {
+  task: { kind: "Task", color: "#60a5fa", path: "App v2 launch › Stabilize · 1 of 4", name: "Speed up search",
+    rows: { Status: r("Open", "", ["Open", "Backlog", "Dropped"], "Finish the task"), When: r("Plan it for me", "", ["Plan it for me", "At a set time", "I’ll pick the time later"]), Deadline: r("Fri 18 Dec", "from Stabilize"), Starts: unset("any day", "the project’s"), Repeats: unset("no", "", ["no", "Every day", "Every week", "Every 2 weeks"]), Where: unset("anywhere", "", ["anywhere", "Home", "Library"]), "Only while": unset("any routine", "", ["any routine", "Default", "Exam weeks"]),
+      Length: r("5h", "fixed", "t"), Progress: r("1h30 of 5h", "30%"), Blocks: r("today 12:15 · tomorrow 14:00 · +2", "", "t", "Fix one"), Pace: unset("no bar", "", "t", "Add"),
+      "Waits for": r("Audit existing features", "all of it", "t", "+"), "Waited for by": r("Projects per client", "", "t", "Let it start"), Exam: no("none in its project"),
+      Shortest: r("45m", "the plan’s"), "Most a day": r("no limit", "the plan’s"), Sitting: unset("any length", "the plan’s"), Spread: r("any day", "the plan’s", ["any day", "every 2 days", "every 3 days"]), Mixing: r("balanced", "the plan’s", ["blocks", "balanced", "mixed"]), "Time of day": r("Morning", "own", DAY),
+      Project: r("App v2 launch", "", ["App v2 launch", "Health", "No project"], "Split…"), Priority: r("×1.5", "the project’s"), Essential: r("No", "", YES), "Finish early": unset("0 days", "the project’s"),
+      Checklist: r("2 of 5", "next: index the titles", "t", "+"), Notes: r("Try it with the large plan first"), Link: unset("none") },
+    states: [
+      ["No block picked", ["", "Planned", "next today 12:15"], acts(["timer"], ["task"], ["no block"], ["no block"], ["block"]), { partly: "Pick one of its blocks first: only a block can be partly done", skip: "Pick one of its blocks first: only a block can be skipped" }],
+      ["Block planned", ["", "Planned", "today 12:15–13:00 · 45m"], acts(["timer"], ["block"], ["block"], ["not now"], ["block"])],
+      ["On now", ["now", "On now", "10:30–12:15 · 1h35 left"], acts(["timer"], ["block"], ["block"], ["not now"], ["block"])],
+      ["Passed", ["warn", "Passed, not ticked", "today 09:00–10:00"], acts(["it’s over"], ["block"], ["block"], ["not done"], ["block"]), { start: "This block is over: the timer starts from its next one" }],
+      ["Block done", ["", "Done", "today 09:00–10:00 · 1h logged"], acts(["it’s done"], ["undo"], ["change"], ["it’s done"], ["it’s done"]), { start: "This block is done: pick the next one", skip: "It’s done: undo that first", time: "It’s done: undo that first" }],
+      ["On a List day", ["", "Today’s list", "2nd · 45m of it today"], acts(["timer"], ["today"], ["today"], ["not now"], ["today"])],
+      ["Task finished", ["", "Finished", "today · 4h50 spent"], acts(["finished"], ["reopen"], ["finished"], ["finished"], ["finished"]), { start: "It’s finished: reopen it first", partly: "It’s finished: reopen it first", skip: "It’s finished: reopen it first", time: "It’s finished: reopen it first" }, { Status: r("Finished", "today", "t", "Reopen"), Progress: r("4h50 of 5h", "done"), Blocks: unset("none ahead") }]],
+    more: [["With rests (pomodoro)", "T"], ["+30m on this block", ""], ["−15m on this block", ""], 0, ["Add a part", ""], ["Move to…", ""], ["Move up", "Alt+↑"], ["Move down", "Alt+↓"], ["Make it a reminder", ""], ["Show in Tasks", ""], ["Pin in a tab", ""], 0, ["Delete the task", "Del"]] },
+  event: { kind: "Event", color: "#facc15", path: "class · Statistics", name: "Statistics lecture",
+    rows: { Status: r("Happens", "", ["Happens", "Cancelled", "Replaced"], "Replace…"), When: r("Thu 11:00–13:00", "", "t", "+ day"), Deadline: no("an event has no deadline"), Starts: r("Mon 14 Sep", "the plan’s start"), Repeats: r("Every week", "", ["Once", "Every week", "Every 2 weeks"]), Where: r("Campus", "25m to get there", ["Campus", "Home", "no place"]), "Only while": r("Default", "", ["Default", "Exam weeks", "any routine"]),
+      Length: r("2h", "", "t"), Progress: as("May move", r("not at all", "", ["not at all", "30m", "1h"])), Blocks: as("Dates", r("17 Dec · 7 Jan · 14 Jan", "", "t", "All dates")), Pace: as("On List days", r("takes its part", "of your work time", ["takes its part", "takes a set time", "takes nothing"])),
+      "Waits for": as("Comes after", unset("nothing", "or: after every…")), "Waited for by": as("Makes tasks", r("Revise it, 1h", "after each", "t", "+ task")), Exam: unset("none linked"),
+      Shortest: as("Gives way", r("never", "", ["never", "shorter, 1h at least", "may be skipped"])), "Most a day": no("only tasks have one"), Sitting: no("only tasks have one"), Spread: no("only tasks have one"), Mixing: as("Work in it", r("no, I’m busy", "", ["no, I’m busy", "yes, all of it", "yes, half of it"])), "Time of day": as("Rather after", unset("no matter", "e.g. class")),
+      Project: r("Statistics", "", ["Statistics", "No project"]), Priority: no("events don’t compete for time"), Essential: no("see Gives way"), "Finish early": no("only tasks have one"),
+      Checklist: no("only tasks have one"), Notes: unset("none"), Link: unset("none") },
+    states: [
+      ["Every week", ["", "Every week", "next Thu 17 Dec"], acts(["no timer"], ["itself"], ["no date"], ["no date"], ["all"]), { start: "An event has no timer: start the work you do in it", done: "Events are over by themselves", partly: "Pick one of its dates first", skip: "Pick one of its dates to cancel just that one" }],
+      ["On a date", ["", "Coming", "Thu 17 Dec, 11:00–13:00"], acts(["no timer"], ["itself"], ["work"], ["cancel"], ["date"]), { start: "An event has no timer: start the work you do in it", done: "Events are over by themselves" }],
+      ["On now", ["now", "On now", "11:00–13:00 · 50m left"], acts(["no timer"], ["itself"], ["work"], ["cancel"], ["date"]), { start: "An event has no timer: start the work you do in it", done: "Events are over by themselves" }]],
+    more: [["Replaced by something else…", ""], ["On another day this week…", ""], 0, ["Find its dates…", ""], ["Show on the calendar", ""], ["Show as a flag", ""], ["Pin in a tab", ""], 0, ["Delete the event", "Del"]] },
+  reminder: { kind: "Reminder", color: "#c4b5fd", path: "no project", name: "Water the plants",
+    rows: { Status: r("On", "", ["On", "Stopped"]), When: r("In Today, until ticked", ""), Deadline: as("Until", unset("no end")), Starts: r("Mon 7 Dec"), Repeats: r("Every 3 days", "from when it’s done", ["Once", "Every 3 days", "On weekdays"]), Where: unset("anywhere", "", ["anywhere", "Home"]), "Only while": unset("any routine", "", ["any routine", "Default"]),
+      Length: as("Takes", r("5m", "off the day")), Progress: r("ticked 4 times", "in a row"), Blocks: no("reminders aren’t planned"), Pace: no("only tasks have one"),
+      "Waits for": unset("nothing", "", "t", "+"), "Waited for by": unset("nothing"), Exam: no("only work has one"),
+      Shortest: no("reminders aren’t planned"), "Most a day": no("reminders aren’t planned"), Sitting: no("reminders aren’t planned"), Spread: no("reminders aren’t planned"), Mixing: no("reminders aren’t planned"), "Time of day": no("reminders aren’t planned"),
+      Project: unset("No project", "", ["No project", "Health"]), Priority: no("reminders aren’t planned"), Essential: no("reminders aren’t planned"), "Finish early": no("reminders aren’t planned"),
+      Checklist: unset("none", "", "t", "+"), Notes: r("Less in winter"), Link: unset("none") },
+    states: [
+      ["Due today", ["", "Today", "since this morning"], acts(["no timer"], ["today"], ["tick it"], ["today"], ["its day"]), { start: "Nothing to time: tick it when it’s done", partly: "A reminder is done or it isn’t" }],
+      ["Ticked", ["", "Done", "today 08:20 · next Thu 10 Dec"], acts(["no timer"], ["undo"], ["tick it"], ["it’s done"], ["next"]), { start: "Nothing to time: tick it when it’s done", partly: "A reminder is done or it isn’t", skip: "It’s done for today" }]],
+    more: [["Make it a task", ""], ["Move to…", ""], ["Pin in a tab", ""], 0, ["Delete the reminder", "Del"]] },
+  marker: { kind: "Marker", color: "#f87171", path: "exam · Statistics", name: "Statistics exam",
+    rows: { Status: as("Kind", r("Exam", "", ["Exam", "Deadline", "Holiday", "Other"])), When: r("Mon 21 Dec, 09:00", "in 14 days"), Deadline: no("it is one"), Starts: no("it is one moment"), Repeats: no("it is one moment"), Where: unset("no place", "", ["no place", "Campus"]), "Only while": as("Remind me", r("7 and 1 days before")),
+      Length: no("it takes no time"), Progress: r("1h30 of 9h ready", "its work"), Blocks: no("it takes no time"), Pace: no("only tasks have one"),
+      "Waits for": as("Its work", r("Statistics revision", "9h", "t", "Link")), "Waited for by": unset("nothing"), Exam: r("itself", "", ["itself"]),
+      Shortest: no("it takes no time"), "Most a day": no("it takes no time"), Sitting: no("it takes no time"), Spread: no("it takes no time"), Mixing: no("it takes no time"), "Time of day": no("it takes no time"),
+      Project: r("Statistics", "", ["Statistics", "No project"]), Priority: no("it takes no time"), Essential: no("it takes no time"), "Finish early": no("it takes no time"),
+      Checklist: no("only tasks have one"), Notes: unset("none"), Link: unset("none") },
+    states: [["Coming", ["", "In 14 days", "Mon 21 Dec, 09:00"], acts(["no timer"], ["itself"], ["no block"], ["not now"], ["its date"]), { start: "A marker takes no time: start the work for it", done: "It’s over by itself on the day", partly: "A marker has no blocks", skip: "A date can’t be skipped: change it, or delete it" }]],
+    more: [["Show on the calendar", ""], ["Link work to it…", ""], ["Pin in a tab", ""], 0, ["Delete the marker", "Del"]] },
+  project: { kind: "Project", color: "#60a5fa", path: "4 parts · 2 levels", name: "App v2 launch",
+    rows: { Status: r("Open", "", ["Open", "Backlog", "Dropped"], "Finish it all"), When: r("Its parts are planned", ""), Deadline: r("Fri 1 Jan", "", "t", "Clear"), Starts: unset("any day", "the plan’s"), Repeats: unset("no", "", ["no", "Every week"]), Where: unset("anywhere", "", ["anywhere", "Home"]), "Only while": unset("any routine", "", ["any routine", "Default"]),
+      Length: r("2h", "own, over its 44h of parts"), Progress: r("3h of 46h", "7%"), Blocks: r("today · tomorrow · +11", "its parts"), Pace: r("2 days ahead", "checklist bar", "t", "Show"),
+      "Waits for": unset("nothing", "", "t", "+"), "Waited for by": as("Its parts", r("4, in any order", "", ["4, in any order", "4, one after another"])), Exam: no("none in it"),
+      Shortest: r("45m", "the plan’s"), "Most a day": r("3h", "own"), Sitting: unset("any length", "the plan’s"), Spread: r("any day", "the plan’s", ["any day", "every 2 days"]), Mixing: r("balanced", "the plan’s", ["blocks", "balanced", "mixed"]), "Time of day": unset("Any time", "the plan’s", DAY),
+      Project: as("Inside", unset("nothing: a project")), Priority: r("×1.5", "own"), Essential: r("No", "", YES), "Finish early": r("2 days", "own"),
+      Checklist: unset("none", "", "t", "+"), Notes: unset("none"), Link: as("Animation", r("the car", "", ["the car", "none"])) },
+    states: [
+      ["Open", ["", "43h left", "fits, with 21h to spare"], acts(["next"], ["all"], ["no block"], ["no block"], ["no block"]), { partly: "Pick one of its tasks: a project has no block of its own", skip: "Pick one of its tasks: a project has no block of its own", time: "Pick one of its tasks: a project has no block of its own" }],
+      ["Done", ["", "Done", "Wed 30 Dec · 44h10 spent"], acts(["it’s done"], ["reopen"], ["it’s done"], ["it’s done"], ["it’s done"]), { start: "It’s done: reopen it first", partly: "It’s done: reopen it first", skip: "It’s done: reopen it first", time: "It’s done: reopen it first" }, { Status: r("Done", "30 Dec", "t", "Reopen"), Progress: r("44h10 of 46h", "done"), Blocks: unset("none ahead") }]],
+    more: [["Add a part", ""], ["Move to…", ""], ["Parts in order", ""], ["Show in Tasks", ""], ["Pin in a tab", ""], 0, ["Delete the project", "Del"]] },
+};
+const LABELS = [["start", "Start"], ["done", "Done"], ["partly", "Partly…"], ["skip", "Skip"], ["time", "Time…"]];
+function row(slot, x, key) {
+  const label = x.label ?? slot;
+  const v = S.ed[key] ?? x.v;
+  if (x.off) return `<div class="row off" data-row="${slot}"><span class="l">${label}</span><span class="v" title="${esc(x.off)}">${esc(x.off)}</span><span></span></div>`;
+  return `<div class="row ${x.n === "own" ? "own" : ""} ${x.unset && !S.ed[key] ? "unset" : ""}" data-row="${slot}"><span class="l">${label}</span><button class="v" data-edit="${key}" title="${esc(v)}: press to change">${esc(v)}</button>${x.n || x.go ? `<span style="display:flex;align-items:center">${x.n ? `<span class="n" title="${esc(x.n)}">${esc(x.n)}</span>` : ""}${x.go ? `<button class="go" data-say="${esc(x.go)}: asks, in a small box under this row">${esc(x.go)}</button>` : ""}</span>` : "<span></span>"}</div>`;
+}
+function entity() {
+  const e = ENT[S.ent], st = e.states[Math.min(S.state, e.states.length - 1)], [, [cls, b, more], a, off = {}, over = {}] = st, rows = { ...e.rows, ...over };
+  const head = `<div class="crumb"><span class="dot" style="background:${e.color}"></span><span class="kind">${e.kind}</span><span class="path">${esc(e.path)}</span><button class="icon" data-say="Opens it in a tab of its own">Pin</button><button class="icon" aria-label="Close">×</button></div>
+  <div class="name" data-row="name"><span>${esc(e.name)}</span></div><div class="state ${cls}" data-row="state"><b>${esc(b)}</b><span>${esc(more)}</span></div>
+  <div class="acts" role="toolbar" aria-label="What to do with it" data-row="actions">${LABELS.map(([k, l]) => `<button class="act ${k === (cls === "warn" || S.ent === "reminder" ? "done" : "start") && !off[k] ? "main" : ""}" data-act="${k}" ${off[k] ? `aria-disabled="true" title="${esc(off[k])}"` : ""}>${l}<small>${esc(a[k][0])}</small></button>`).join("")}<button class="act" data-menu aria-label="More" aria-expanded="${S.menu}">⋯</button></div><div class="why" role="status">${esc(S.msg)}</div>
+  ${S.menu ? `<div class="menu">${e.more.map((m) => m ? `<button class="${/^Delete/.test(m[0]) ? "del" : ""}" data-say="${esc(m[0])}">${esc(m[0])}<kbd>${m[1]}</kbd></button>` : "<hr>").join("")}</div>` : ""}`;
+  const key = (l) => `${S.ent}.${l}`;
+  if (S.look === "a") return `<div class="ent" style="position:relative">${head}${SECTIONS.map(([t, ls]) => `<section class="sect"><h3 data-row="§ ${t}">${t}</h3><div>${ls.map((l) => row(l, rows[l], key(l))).join("")}</div></section>`).join("")}</div>`;
+  const cards = SECTIONS.map(([t, ls], i) => { const on = ls.filter((l) => !rows[l].off), out = ls.length - on.length; return `<section class="sect" id="sec${i}" style="--rows:${ls.length};order:${i}"><h3 data-row="§ ${t}">${t}</h3><div>${on.map((l) => row(l, rows[l], key(l))).join("")}${out ? `<span class="left">${out === ls.length ? `nothing here for ${/^[aeiou]/i.test(e.kind) ? "an" : "a"} ${e.kind.toLowerCase()}` : ""}</span>` : ""}</div></section>`; }).join("");
+  return `<div class="ent" style="position:relative">${head}<nav class="jump" aria-label="Sections">${SECTIONS.map(([t], i) => `<button data-jump="sec${i}">${t}</button>`).join("")}</nav><div class="cols">${cards}</div></div>`;
+}
+
+// ---- B. Review. Four parts; each says which days it is about
+const ln = (a, b, mini) => `<div class="line"><span>${a}</span>${mini ? `<span class="mini">${mini.map((m) => `<button>${m}</button>`).join("")}</span>` : ""}<span class="num">${b}</span></div>`, bar = (k, c = "#4f9fca") => `<span class="bar"><i style="width:${k}%;background:${c}"></i></span>`;
+const PARTS = [
+  { id: "decide", name: "To decide", when: "now", about: "What waits for an answer from you. Empty is the goal.", big: '<span class="warnc">1 overdue, 2 to sort</span>', x: ["Lab report 2 was due yesterday", "Call Ana has no time yet"],
+    s: [["overdue", "Behind and overdue", "Yesterday ended <b>45m behind</b>.", ln("Lab report 2, due yesterday", "1h left", ["Do it now", "New deadline", "Done"])], ["pick", "Pick a time", "", ln("Call Ana", "this week", ["Pick…"])], ["inbox", "Inbox", "", ln("Answer the landlord", "15m", ["Plan it", "Backlog", "Drop"]) + ln("Look for a bike light", "no length", ["Plan it", "Backlog", "Drop"])], ["backlog", "Backlog", "Last looked at 9 days ago.", ln("Write about the launch", "3h", ["Plan it"]) + ln("Learn to bake bread", "no length", ["Plan it"])], ["holding", "What holds work up", "<b>Audit existing features</b> holds up 14h of other work.", ln("Audit existing features", "4 tasks wait")]], none: ["Going stale", "Not planned: after the plan ends"] },
+  { id: "ahead", name: "Ahead", when: "from today", about: "What is coming, and how much of it is really free.", big: "Everything fits, <span class=\"okc\">21h free</span> before 21 Dec", x: ["Next: Statistics exam, in 14 days", "Today could be taken off"],
+    s: [["next", "Coming up", "", ln("Report due", "Mon 14 Dec") + ln("Statistics exam", "Mon 21 Dec, 09:00")], ["stages", "Where the hours ahead go", "Of 42h this week, <b>25h30 have a deadline</b>.", ln("Events and routine" + bar(18, "#9aa3ab"), "7h30") + ln("Work with a deadline" + bar(61, "#d98a4a"), "25h30") + ln("Other work" + bar(14), "6h") + ln("Nothing planned" + bar(5, "#4cae82"), "1h30")], ["pace", "Pace", "", ln("App v2 launch" + bar(7), "2 days ahead") + ln("Statistics revision" + bar(16), "on time")], ["free", "Room before deadlines", "How much can be taken off until each date, with all of it still done.", ln("By Mon 14 Dec", "12h") + ln("By Mon 21 Dec, the critical one", "21h") + ln("By Fri 1 Jan", "45h")], ["off", "What if I take it off?", "<b>Today: yes.</b> Saturday: yes. Both: 2h short.", ""], ["ahead", "When there is time ahead", "Mostly <b>afternoons</b>, from Thursday on.", ""]], none: ["If events gave way", "Where more time could come from"] },
+  { id: "went", name: "How it went", when: "7–13 Dec", dates: true, about: "What was done in the dates you chose.", big: "18h done of 20h planned", x: ["Most of it on App v2 launch, 11h", "4 tasks finished"],
+    s: [["summary", "Summary", "18h logged on 5 days, 11h of them on App v2 launch. 84% of the plan was kept. Four tasks were finished.", ""], ["where", "Where my time went", "", ln("App v2 launch" + bar(61), "11h") + ln("Statistics" + bar(25, "#f472b6"), "4h30") + ln("Health" + bar(14, "#34d399"), "2h30")], ["kept", "How much of the plan was kept", "<b>84%</b> of the blocks, 3 of them moved.", ""], ["areas", "Planned vs done, by area", "", ln("App v2 launch" + bar(92), "11h / 12h") + ln("Statistics" + bar(90, "#f472b6"), "4h30 / 5h")], ["done", "Done", "", ln("Fix login bugs", "Tue 8 Dec") + ln("Settings screen polish", "Thu 10 Dec")], ["checklist", "Checklist", "", ln("Water the plants", "3/3, 7 in a row")]], none: ["By routine"] },
+  { id: "habits", name: "Habits", when: "last 8 weeks", dates: true, about: "What repeats, week after week.", big: "Mornings get done, late blocks don’t", x: ["Tasks take 1.2× what you say"],
+    s: [["load", "When the work happens", "Most between <b>09:00 and 12:00</b>. The latest block ended at 22:15.", ""], ["habits", "What gets done, and what gets skipped", "Blocks after 20:00 are skipped <b>twice as often</b>.", ln("Morning" + bar(91, "#4cae82"), "91% done") + ln("Evening" + bar(58, "#d98a4a"), "58% done")], ["estimates", "Estimates and pace", "Tasks take <b>1.2×</b> the time you give them.", ""], ["upkeep", "Keeping the plan up", "Accepted on 5 days of 7.", ""]], none: ["How the routine holds"] },
+];
+const quiet = (p) => p.none.length ? `<div class="quiet">${p.none.length === 1 ? "1 section is" : `${p.none.length} sections are`} hidden, with nothing to say: ${p.none.join(", ")}. <button data-all>${S.all ? "Hide again" : p.none.length === 1 ? "Show it" : "Show them"}</button></div>${S.all ? p.none.map((n) => `<section class="s"><h3>${n}</h3><p class="says">Nothing to say for these dates.</p></section>`).join("") : ""}` : "";
+const partHtml = (p) => `<article class="part" id="part-${p.id}" data-part="${p.id}"><h2>${p.name}</h2><p>${p.about}</p>${p.s.map(([id, t, says, body]) => `<section class="s" id="s-${id}" data-s="${id}" data-of="${p.id}"><h3>${t}</h3>${says ? `<p class="says">${says}</p>` : ""}${body}</section>`).join("")}${quiet(p)}</article>`;
+const PREV = { day: ["Today", [["Work", "5h, in 4 tasks"], ["First", "Speed up search, then Statistics revision"], ["Day off?", "Yes: everything would still be done in time"], ["Yesterday", "45m left over, planned again on Wednesday"], ["Next", "Report due, Monday 14 Dec"]]], week: ["This week", [["Work", "25h, and 7h30 in events"], ["Due", "Report, Monday 14 Dec"], ["Full days", "Tuesday and Wednesday"], ["Free", "Thursday afternoon, most of Sunday"], ["After it", "App v2 launch at 40%, Statistics at 70%"]]] };
+const preview = () => `<section class="prev" aria-label="Preview"><h2>${Object.entries(PREV).map(([k, [t]]) => `<button data-prev="${k}" aria-pressed="${S.prev === k}">${t}</button>`).join("")}</h2><ul>${PREV[S.prev][1].map(([a, b]) => `<li><span>${a}</span><span>${b}</span></li>`).join("")}</ul></section>`;
+const find = '<div class="find"><input placeholder="Find a section, a task or an event" aria-label="Find in Review" /></div>';
+function review() {
+  const dates = (p) => `<span class="range pick"><button class="icon" aria-label="Earlier">‹</button><button>${p.when}</button><button class="icon" aria-label="Later">›</button></span>`;
+  if (S.look === "a") return `<div class="rev">${find}<div class="whereami"><span class="here"><b id="h-part">To decide</b><span class="sep">›</span><span id="h-sec">Behind and overdue</span></span><span class="num" id="h-when" style="color:var(--dim);font-size:11px">now</span></div><div class="withside"><nav class="outline" aria-label="Review’s parts"><h4>Preview</h4><button data-jump="top">Today, this week</button>${PARTS.map((p) => `<h4>${p.name}</h4>${p.s.map(([id, t]) => `<button data-jump="s-${id}">${t}</button>`).join("")}`).join("")}</nav><div class="revbody"><div id="top" style="scroll-margin-top:90px">${preview()}</div>${PARTS.map(partHtml).join("")}</div></div></div>`;
+  const p = PARTS.find((x) => x.id === S.part), tabs = `<div class="parts" role="toolbar" aria-label="Parts">${PARTS.map((x) => `<button data-part-go="${x.id}" aria-pressed="${x === p}">${x.name}<small>${x.when}</small></button>`).join("")}</div>`;
+  if (!p) return `<div class="rev">${find}<div class="whereami"><span class="here"><b>Review</b></span></div>${preview()}<div class="cards">${PARTS.map((x) => `<button class="cardb" data-part-go="${x.id}"><span class="t">${x.name}<em>${x.when}</em></span><span class="big">${x.big}</span>${x.x.map((l) => `<span class="x">${l}</span>`).join("")}</button>`).join("")}</div></div>`;
+  return `<div class="rev">${find}<div class="whereami"><span class="here"><button class="link" data-part-go="">Review</button><span class="sep">›</span><b>${p.name}</b></span>${p.dates ? dates(p) : ""}</div>${tabs}${partHtml(p)}</div>`;
+}
+
+// ---- C. Today
+const TASKS = [["Speed up search", "#60a5fa", "<b>needed today</b> · due Fri 18 Dec · 2 tasks wait for it", "1h45", "10:30", "12:15"], ["Statistics revision", "#f472b6", "1h30 of 9h done · exam in 14 days", "45m", "12:15", "13:00"], ["Lab report 2", "#a78bfa", "frees up the presentation · 1h left in all", "1h", "14:00", "15:00"], ["Running", "#34d399", "30m more this week", "30m", "15:00", "15:30"]];
+const EVENTS = [["10:00", "10:30", "Team meeting"], ["13:00", "14:00", "Lunch"], ["17:30", "18:15", "Dentist"]];
+const task = ([n, c, note, amt, a, b], i) => { const tl = S.day === "timeline", on = S.run === i; return `<div class="item ${tl ? "tl" : ""} ${S.done.has(i) ? "done" : ""} ${on ? "on" : ""}" data-i="${i}" role="option" tabindex="0" aria-selected="${S.sel === i}">${tl ? `<span class="tm" style="color:var(--dim);padding-left:5px">${a}<span class="to">–${b}</span></span>` : ""}<button class="tick" data-tick="${i}" aria-label="Done: ${n}" title="Done (D)">✓</button><span style="min-width:0"><div class="ttl"><span class="dot" style="background:${c}"></span>${n}</div><div class="note">${on ? "12m on the timer · " : ""}${note}</div></span><span class="amt">${S.done.has(i) ? "done" : amt}</span><button class="play" data-run="${i}" aria-label="Start: ${n}" title="Start the timer on it (S)">${on ? "❚❚" : "▶"}</button><span class="more"><button class="all" aria-label="What else: ${n}" title="Did…, Time…, Not now, Finish">⋯</button><button title="How long you worked on it">Did…</button><button title="${tl ? "Its day, start and length" : "How long for it today"}">Time…</button><button title="${tl ? "Later: something else takes its time" : "To the end of the list"}">${tl ? "Skip" : "Not now"}</button><button title="The whole task is finished">Finish</button></span></div>`; };
+const event = ([a, b, n], i) => { const tl = S.day === "timeline"; return `<div class="item ev ${tl ? "tl" : ""}" tabindex="0" data-i="e${i}" aria-selected="${S.sel === `e${i}`}"><span class="tm">${a}<span class="to">–${b}</span></span>${tl ? "<span></span>" : ""}<span class="ttl" style="color:var(--dim)">${n}</span><span></span><span class="more"><button>${tl ? "Work in it" : "Takes…"}</button><button>Cancelled</button><button>Time…</button></span></div>`; };
+function today() {
+  const tl = S.day === "timeline", run = S.run !== null;
+  const rows = tl ? [...TASKS.map((t, i) => [t[4], task(t, i)]), ...EVENTS.map((e, i) => [e[0], event(e, i)]), ["10:40", '<div class="nowl">10:40</div>']].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => x[1]).join("") : TASKS.map(task).join("");
+  return `<div class="day" style="position:relative"><div class="dayhead"><button class="icon" aria-label="Yesterday">‹</button><h2>Today <span>7 Dec</span></h2><button class="icon" aria-label="Tomorrow">›</button><span class="grow"></span><button class="mainb ${run ? "on" : ""}" data-main>${run ? "❚❚ 12m" : "▶ Start"}</button><button class="icon" data-menu aria-label="More for the day" aria-expanded="${S.menu}" style="height:32px;min-width:32px">⋯</button></div>
+  ${S.menu ? `<div class="menu" style="top:50px;right:16px">${[["With rests (pomodoro)", "T"], ["Not sure yet on what", "0"], ["I have…", "H"], 0, ["Hours for today…", ""], [tl ? "Make it a List day…" : "Make it a Timeline day", ""], ...(tl ? [["New time range", ""]] : [["Sort: best next ›", ""]]), ["How far tasks are, in %", ""], 0, ["Plan again from now", ""], ["When today’s plan changes ›", ""]].map((m) => m ? `<button data-say="">${m[0]}<kbd>${m[1]}</kbd></button>` : "<hr>").join("")}</div>` : ""}
+  ${S.seen ? "" : '<div class="previewline"><button class="link" style="color:var(--fg)" data-open-prev>Today’s preview: 5h of work, and it could be taken off</button><button class="icon" data-seen aria-label="Close">×</button></div>'}
+  <div class="sum">1h done · 4h left<span>of about 5h</span></div><span class="bar"><i style="width:20%"></i></span>
+  <div role="listbox" aria-label="Today’s tasks">${rows}</div><button class="addrow">+&nbsp; Add to today</button>
+  ${tl ? "" : `<h3 class="sub">Also today</h3>${EVENTS.map(event).join("")}`}
+  <div class="foot"><span>☐ Water the plants, 5m</span><button class="link" data-open-decide>2 in the inbox</button><button class="link">1 done</button></div></div>`;
+}
+
+// ---- drawing
+const LOOKS = { one: [["a", "A. Every row in its place"], ["b", "B. Six blocks"]], review: [["a", "A. One page and an outline"], ["b", "B. Overview, then a part"]], today: [["a", "The proposal"]] };
+const ABOUT = {
+  onea: "<b>Every row keeps its place, for every kind and every state.</b> What doesn’t apply says why, in grey. Press a value to change it where it stands. Switch kind and state: the line under the panel measures what moved.",
+  oneb: "<b>Six blocks that keep their place; each shows only the rows its kind has.</b> Calmer for a marker or a reminder. Two columns when wide; when narrow, the strip of names jumps to a block and stays on top.",
+  reviewa: "<b>All of Review on one page, in four parts</b>, with an outline beside it and a line on top that always says which part and section you are in, and which days it is about.",
+  reviewb: "<b>First the answers, then one part at a time.</b> The overview has today’s or the week’s preview and four cards; a card opens its part, with the other three beside it.",
+  todaya: "<b>At rest a row has two buttons, done and start.</b> The others come on the row you point at or select, over the end of its second line, so nothing moves. The day has one main button; the rest is under ⋯.",
+};
+let was = null, lastKind = null;
+const places = () => new Map([...document.querySelectorAll(".pane [data-row]")].map((e) => [e.dataset.row, Math.round(e.getBoundingClientRect().top - $(".pane").getBoundingClientRect().top)]));
+function draw(measure = false) {
+  const many = LOOKS[S.what]; if (!many.some(([k]) => k === S.look)) S.look = "a"; document.body.className = `w-${S.width}`;
+  $("#looks").innerHTML = many.map(([k, t]) => `<button data-v="${k}">${t}</button>`).join("");
+  const e = ENT[S.ent]; if (S.what === "one" && S.state >= e.states.length) S.state = 0;
+  const pick = S.what === "one" ? `<div class="about"><div class="pick" data-k="ent"><span>Kind</span>${Object.entries(ENT).map(([k, x]) => `<button data-v="${k}">${x.kind}</button>`).join("")}</div><div class="pick" data-k="state" style="min-height:58px;align-content:start"><span>State</span>${e.states.map(([t], i) => `<button data-v="${i}">${t}</button>`).join("")}</div></div>` : S.what === "today" ? '<div class="about"><div class="pick" data-k="day"><span>Day</span><button data-v="list">List day</button><button data-v="timeline">Timeline day</button></div></div>' : "";
+  $("main").innerHTML = `<p class="about">${ABOUT[S.what + S.look]}</p>${pick}<div class="pane">${S.what === "one" ? entity() : S.what === "review" ? review() : today()}</div>${S.what === "one" ? '<div class="moved" aria-live="polite"></div>' : ""}`;
+  for (const p of document.querySelectorAll(".pick[data-k]")) for (const b of p.querySelectorAll("button[data-v]")) b.setAttribute("aria-pressed", String(S[p.dataset.k]) === b.dataset.v);
+  if (S.what === "one") { const now = places(); if (measure && was) { const both = [...now.keys()].filter((k) => was.has(k)), d = both.filter((k) => now.get(k) !== was.get(k)); const m = $(".moved"); const own = d.filter((k) => !/^(§|name|state|actions)/.test(k)); m.textContent = d.length ? own.length === d.length ? `Moved by the last switch: no block, and ${d.length} rows inside them (this kind has other rows)` : `Moved by the last switch: ${d.length} of ${both.length}` : `Moved by the last switch: nothing (${both.length} rows measured)`; m.classList.toggle("bad", own.length < d.length); } was = now; }
+  if (S.what === "review" && S.look === "a") spy();
+}
+function spy() { const all = [...document.querySelectorAll(".s[data-of]")], at = [...all].reverse().find((s) => s.getBoundingClientRect().top < 110) ?? all[0], p = PARTS.find((x) => x.id === at?.dataset.of); if (!p || !$("#h-part")) return; const top = $("#top").getBoundingClientRect().bottom > 110; $("#h-part").textContent = top ? "Preview" : p.name; $("#h-sec").textContent = top ? PREV[S.prev][0] : $("h3", at).textContent; $("#h-when").textContent = top ? "" : p.when; for (const b of document.querySelectorAll(".outline button")) b.setAttribute("aria-current", b.dataset.jump === (top ? "top" : at.id)); }
+addEventListener("scroll", () => S.what === "review" && S.look === "a" && spy(), { passive: true });
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"), item = ev.target.closest(".item");
+  if (!b) { if (item) { S.sel = /^e/.test(item.dataset.i) ? item.dataset.i : Number(item.dataset.i); draw(); } else if (S.menu) { S.menu = false; draw(); } return; }
+  const d = b.dataset, k = b.closest(".pick")?.dataset.k;
+  if (k && d.v !== undefined) { const kind = ["ent", "state"].includes(k); S[k] = k === "state" ? Number(d.v) : d.v; if (k === "ent") S.state = 0; S.menu = false; S.msg = ""; if (k === "what") { S.look = "a"; S.width = d.v === "one" ? "panel" : "wide"; S.part = null; } if (!kind) was = null; return draw(kind); }
+  if (d.menu !== undefined) { S.menu = !S.menu; return draw(); }
+  if (d.act) { S.msg = b.getAttribute("aria-disabled") ? b.title : `${b.firstChild.textContent}: ${$("small", b).textContent}`; S.menu = false; return draw(); }
+  if (d.say !== undefined) { S.msg = d.say; S.menu = false; return draw(); }
+  if (d.edit) return edit(b);
+  if (d.jump) return document.getElementById(d.jump)?.scrollIntoView();
+  if (d.partGo !== undefined) { S.part = d.partGo || null; S.all = false; draw(); return scrollTo(0, 0); }
+  if (d.prev) { S.prev = d.prev; return draw(); }
+  if (d.all !== undefined) { S.all = !S.all; return draw(); }
+  if (d.seen !== undefined) { S.seen = true; return draw(); }
+  if (d.openPrev !== undefined || d.openDecide !== undefined) { S.what = "review"; S.look = "b"; S.part = d.openDecide !== undefined ? "decide" : null; S.seen ||= d.openPrev !== undefined; return draw(); }
+  if (d.tick) { const i = Number(d.tick); if (!S.done.delete(i)) S.done.add(i); if (S.run === i) S.run = null; return draw(); }
+  if (d.run || d.main !== undefined) { const i = d.run ? Number(d.run) : typeof S.sel === "number" ? S.sel : 0; S.run = S.run === i || (S.run !== null && d.main !== undefined) ? null : i; return draw(); }
+});
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && S.menu) { S.menu = false; draw(); } });
+/** A value changes where it stands, at the same height. */
+function edit(b) {
+  const key = b.dataset.edit, [e, l] = [key.slice(0, key.indexOf(".")), key.slice(key.indexOf(".") + 1)], x = ENT[e].rows[l], list = Array.isArray(x.how), f = document.createElement(list ? "select" : "input"); f.className = "v"; f.setAttribute("aria-label", l); if (list) for (const o of new Set([S.ed[key] ?? x.v, ...x.how])) f.append(new Option(o)); f.value = S.ed[key] ?? x.v; b.replaceWith(f); f.focus(); if (!list) f.select();
+  let over = false; const end = (keep) => { if (over) return; over = true; if (keep && f.value.trim()) S.ed[key] = f.value; draw(true); document.querySelector(`[data-edit="${key}"]`)?.focus(); };
+  f.addEventListener("keydown", (ev) => { if (ev.key === "Enter") end(true); if (ev.key === "Escape") end(false); }); f.addEventListener("blur", () => end(true)); if (list) f.addEventListener("change", () => end(true));
+}
+draw();
+</script>
+</body>
+</html>
