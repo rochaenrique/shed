@@ -157,23 +157,20 @@ Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.1
 
 **Today** (checked in the code, 31 Dec 2026): nothing knows Anki. A length can be counted (`demand.items`: "120 cards × 30s"), typed by hand, and review days before a deadline are a number of hours (`reviewHours`).
 
-**Looked up, not tried (31 Dec 2026):** the add-on [Anki-Connect](https://github.com/FooSoft/anki-connect) (code 2055492159) answers on this computer, `127.0.0.1:8765`, while Anki is open.
-- Per deck: new, learning and due counts, and the total. `findCards` counts any search, so also "cards added since the task began", which is the number written.
-- Per review: when, and how long it took in milliseconds. So seconds per card, for new ones and for reviews apart, come from the user's own history.
-- **A trap:** the older calls `getDeckStats` and `getLatestReviewID` *create* a deck when the name isn't there. Shed must only read: use the names Anki gives, or the newer `/api/v1` calls, and check that nothing is made.
-- Cards due on a coming day depend on answers not given yet. Anki's own scheduler shows a forecast; what of it can be read isn't known.
+**Researched** (1 Jan 2027; [docs/anki-research.md](docs/anki-research.md), with the sources and what was tried): shed can read a **copy of Anki's own file**, with no add-on, Anki open or closed. On a made-up collection the counts were Anki's own and a copy took milliseconds. The Anki-Connect add-on stays in reserve. So the only setup is choosing a deck.
 
 **Would be, to start from:**
-- Desktop only, asked when you press or open the task, never while Anki is closed; a deck is chosen per project or task, and that link stays with the task.
-- **Writing:** the bar is the cards added; the pace is cards per hour logged on the task.
-- **Reviewing:** what's left × your seconds per card = the time needed, shown beside the length as with "40 slides × 3m".
-- **Plan again from Anki** is a proposal with what is now and what it would be ("2h in 2 sessions → 3h30 in 5 days, 25 new a day"); nothing changes before a yes. New cards a day = new left ÷ days until the exam, minus the last days kept for reviews only.
+- Desktop only. Nothing leaves the computer and nothing is ever written to Anki.
+- **Writing:** the bar is the cards made since the task began.
+- **Reviewing:** a short task each day; the bar is done out of done + left, and its length is the cards left at the user's own seconds a card.
+- **By itself:** progress and the length of today's reviews. **Asked first:** what changes the days ahead, as what is now and what it would be.
+- **In steps:** 1. a deck's counts and minutes on a task. 2. the bar fills by itself. 3. the daily review task. 4. the days ahead and new cards a day until an exam.
 
 **Devil's advocate:** spaced repetition wants a little every day, whatever the plan says; a task of 3h due on Friday is the wrong shape for it. The better shape may be a daily task whose length follows Anki, with writing as an ordinary task before it. To talk through first.
 
-**Done when:** with Anki open, a linked task shows its counts without typing; the proposal's hours are the cards left at the user's own pace, checked by a test with a recorded answer; with Anki closed it says so and nothing changes; and nothing is ever written to Anki.
+**Done when:** someone who never set anything up picks a deck and sees its counts; they are Anki's own, open or closed (a test with a made-up collection); reviewing in Anki moves the bar with nothing pressed; a file it can't read is said and changes nothing; and nothing is ever written to Anki.
 
-**To decide:** 1. one deck per project, or per task (recommended: per project, a task may choose another). 2. Reviews as one daily task for all decks, or per subject (recommended: per subject while an exam is ahead). 3. Whether time in Anki is logged in shed by itself (recommended: offered, never by itself). 4. Whether the new cards a day are also set in Anki (recommended: no, shed says the number).
+**To decide:** 1. one deck per project, or per task (recommended: per project, a task may choose another). 2. Reviews as one daily task for all decks, or per subject (recommended: per subject while an exam is ahead). 3. Whether time in Anki is logged in shed by itself (recommended: offered, never by itself). 4. Whether the new cards a day are also set in Anki (recommended: no, shed says the number). 5. Whether today's review task may change its length by itself (recommended: yes, today only). 6. Whether it ticks itself when no card is left (recommended: yes, with Undo).
 
 ---
 
