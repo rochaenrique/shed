@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { firstOf, type GaragePlace } from "./client";
+import { firstOf, type PicturePlace } from "./pictures";
 
-const at = (place: GaragePlace, project: string, more: { waits?: boolean; seen?: boolean } = {}) => ({ place, project, seen: true, waits: false, ...more });
+const at = (place: PicturePlace, project: string, more: { waits?: boolean; seen?: boolean } = {}) => ({ place, project, seen: true, waits: false, ...more });
 const first = (...places: ReturnType<typeof at>[]) => firstOf(places.map((p, i) => [i, p]));
 
 describe("which picture plays", () => {

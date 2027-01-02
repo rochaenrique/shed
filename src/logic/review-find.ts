@@ -2,9 +2,8 @@ import { score } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
 import { matchesFind } from "./find";
 import { changesShown, daysOffShown, keptShown, roomsShown, stagesShown, whereShown } from "./insights";
-import { moreShown } from "./insights-more";
+import type { MoreSection } from "./insights-more";
 import type { Insights } from "@/core/insights";
-import type { MoreInsights } from "@/core/insights-more";
 import { REVIEW_SECTIONS, type ReviewSection } from "./review-sections";
 
 /**
@@ -26,7 +25,7 @@ export interface FindRow {
 export type ReviewIndex = Partial<Record<ReviewSection, FindRow[]>>;
 
 /** The tables' rows, under the ids they are drawn with. A row that is only a date has no name here: "mar" is no search for March. */
-export function insightRows({ x, more, today }: { x: Insights; more: MoreInsights; today: ISODate }): ReviewIndex {
+export function insightRows({ x, more, weeks, today }: { x: Insights; more: MoreSection[]; weeks: MoreSection[]; today: ISODate }): ReviewIndex {
   const w = whereShown(x, today);
   const k = keptShown(x);
   const c = changesShown(x);
@@ -57,8 +56,8 @@ export function insightRows({ x, more, today }: { x: Insights; more: MoreInsight
     off: (daysOffShown(x) ?? []).map((o) => ({ id: `off:${o.key}`, name: o.name, behind: o.misses })),
     give: (x.gives?.rows ?? []).map((r) => ({ id: `give:${r.eventId}`, name: r.title })),
   };
-  for (const m of moreShown(more, today))
-    out[m.part] = m.tables.flatMap((t) => t.rows.map((r) => ({ id: r.id, name: m.part === "ahead" ? undefined : r.name, behind: r.behind.filter((b) => b.workId) })));
+  for (const m of more)
+    out[m.part] = [...m.tables, ...(weeks.find((w) => w.part === m.part)?.tables ?? [])].flatMap((t) => t.rows.map((r) => ({ id: r.id, name: m.part === "ahead" ? undefined : r.name, behind: r.behind.filter((b) => b.workId) })));
   return out;
 }
 

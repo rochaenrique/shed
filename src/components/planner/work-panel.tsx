@@ -1,39 +1,31 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Plus, Trash2, X, Repeat } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Plus, Repeat } from "lucide-react";
 import { runCommand } from "@/logic/commands";
 import { useCallback, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Slider } from "@/components/ui/slider";
-import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
-import { fmtH, fmtLogged, type Schedule, type ScheduleBucket } from "@/core/schedule";
-import type { Demand, PlanInput, Work } from "@/core/schema";
-import { Switch } from "@/components/ui/switch";
+import { formatShort, todayISO } from "@/core/dates";
+import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
+import type { PlanInput, Work } from "@/core/schema";
 import { EventTasks } from "./event-tasks";
 import { setShowDone } from "@/logic/tree";
 import { usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { cn } from "@/lib/utils";
-import { taskDayRefs } from "@/logic/typed-fields";
-import { DateField, DurationField, Field, GeneratedNamesField, NativeSelect, NumField, SectionTitle } from "./fields";
+import { GeneratedNamesField, SectionTitle } from "./fields";
 import { uid } from "@/logic/ids";
 import type { PlannedBlock } from "@/core/task-rows";
 import { nextBlockLabel, shortBlockLabel, shortDay } from "@/logic/labels";
-import { PlacesField, WhenField } from "./task-editor";
-import { ProjectList, TaskList } from "./task-list";
 import { ProjectLinksLines } from "./project-links";
 import type { Exam, ProjectLinks } from "@/core/project-link";
-import { useKeymap, useSearchMode, useSelection, useSwitch } from "./use-stores";
+import { useKeymap, useSelection, useSwitch } from "./use-stores";
 import { progressInTasks } from "@/logic/switches";
 import { rowMarksOf, type RowMarks } from "@/logic/steps";
 import { RowMarksSwitch, RowRing, RowSays, tint } from "./steps";
 import { useDraftText } from "./use-draft-text";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { LogEntry } from "@/core/log";
-import type { Mutator, RecordLog } from "@/logic/session";
+import type { Mutator } from "@/logic/session";
 import { TextSource } from "./text-source";
-import { useAsk } from "./ask";
-import { StopField } from "./repeat-stop-field";
 import { actionOf, extendFromText, isKey } from "@/logic/keymap";
 import { DRAG_TYPE, zoneAt } from "./work-tree";
 import { listAction, listStep } from "@/logic/lister";
@@ -41,34 +33,19 @@ import { useFindBox, useFindMoves } from "./view-find";
 import { MoreMark } from "./task-name";
 import { markJustMade, takeJustMade } from "@/logic/just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
-import { giveLength, sureLength } from "@/logic/length";
-import { contentHours, demandAs, roundedUp, setInRange, setRanged } from "@/logic/demand";
 import { foldThese, selectShown } from "@/logic/fold";
 import { addTaskNear, dropTasks, dropUnnamed, findInOutline, firstLoose, type GeneratedInfo, generatedPerProject, groupIdsOf, inFolded, linkedToProjects, nextBlocksOf, outlineOf, outlineRow, ownTimeText, readTasks, restoreRemoved, stepOf, tasksToText } from "@/logic/outline";
-import { addProject, addTaskBelow, clearDay, nestTasks, stepTasks, unfix, unnestTasks } from "@/logic/task-edits";
-import { followsText, fromGroups, inRepeatingGroup, projectOfTask, timeToPick } from "@/logic/task-facts";
-import { projectsToPick, putInNewProject, putInProject, splitByProject } from "@/logic/task-projects";
-import { setDoneWhenOver } from "@/logic/task-settings";
+import { addProject, addTaskBelow, nestTasks, stepTasks, unnestTasks } from "@/logic/task-edits";
+import { timeToPick } from "@/logic/task-facts";
 import type { DropZone } from "@/logic/task-tree";
-import { findWaitChoices, stopWaitingFor, waitChoices, waitFor } from "@/logic/waits-for";
-import { ClearButton, WaitsTable } from "./waits-table";
-import { clearSessionRules, hasSessionRules, heldAndLogged, setInOrder, setRepeating, setRepeatWindow, setSitting, unfixAll } from "@/logic/work-details";
 import { useToday } from "./use-now";
 import { Lit, LitSearch } from "./lit";
-
-const KIND_LABEL: Record<Demand["kind"], string> = {
-  fixed: "Fixed hours",
-  derived: "From content",
-  rate: "Hours per week/month",
-  share: "Share of spare time",
-  fill: "Leftover on weekdays",
-};
 
 type Update = (m: Mutator, key?: string) => void;
 
 /**
  * The work outline (DESIGN §3.6): exams, projects and tasks, nested by
- * indentation. Rows are compact; a click on a row opens its task panel (its details are under More settings).
+ * indentation. Rows are compact; a click on a row opens its task panel.
  * Which groups are folded, and whether done items show, are remembered for the plan on this device (use-tree-state.ts).
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
@@ -76,15 +53,11 @@ type Update = (m: Mutator, key?: string) => void;
 /** Sent to a row's title to start renaming it in place. */
 export const RENAME_EVENT = "shed:rename-row";
 
-/** Named times of day for `when`; anything else is a custom range. */
-const WHEN_PRESETS = ["", "morning", "afternoon", "evening"];
-
 export function WorkPanel({
   inputs,
   update,
   results,
   log = [],
-  record = () => {},
   onNewTask,
   selectedId = null,
   reveal = 0,
@@ -92,7 +65,6 @@ export function WorkPanel({
   onOpenWeek,
   sched = null,
   onEdit,
-  onEditDetails,
   onShowDay,
   planId,
   textAsk,
@@ -103,12 +75,11 @@ export function WorkPanel({
   results: ScheduleBucket[] | undefined;
   /** the plan's log: splitting a task hands out its logged hours (TODO 28) */
   log?: LogEntry[];
-  record?: RecordLog;
   /** + Task opens the shared Add a task (in the task browser) when given */
   onNewTask?: () => void;
   /** highlighted row (also highlighted in the graph) */
   selectedId?: string | null;
-  /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
+  /** bumped when the selected row should be shown: parents expanded, scrolled to */
   reveal?: number;
   /** a row was picked; `keep`: it joined the selected set (selection.ts), which stays */
   onSelect?: (id: string, keep?: boolean) => void;
@@ -118,8 +89,6 @@ export function WorkPanel({
   sched?: Schedule | null;
   /** open a task's editor */
   onEdit?: (id: string) => void;
-  /** the details (sliders) in the task's editor, More settings open, instead of under the row (the Selection view, dock.ts) */
-  onEditDetails?: (id: string) => void;
   /** open a day in the calendar */
   onShowDay?: (date: string, workId: string) => void;
   /** the plan this outline shows: its folded groups and "show done" are remembered under it */
@@ -149,7 +118,6 @@ export function WorkPanel({
   const nextBlocks = useMemo(() => nextBlocksOf(sched, work, today), [sched, work, today]);
   // the tasks in order, with their hours, what is done, their names: what the rows are read from
   const outline = useMemo(() => outlineOf(work, results, sched, log), [work, results, sched, log]);
-  const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Find in this view: the whole list stays, and the search goes from match to match (the matches are worked out below)
@@ -165,7 +133,6 @@ export function WorkPanel({
     if (selectedId) {
       const up = groupIdsOf(work, selectedId);
       setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
-      if (!onEditDetails) setDetails((d) => new Set(d).add(selectedId));
       setAsText(false);
       // gone to from elsewhere: a search here is over
       box.clear();
@@ -300,8 +267,6 @@ export function WorkPanel({
     setCollapsed((c) => foldThese(workRef.current, c, ids, fold));
     if (fold) selectShown(workRef.current, ids);
   };
-  const openDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => new Set(s).add(id)));
-  const toggleDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => toggle(s, id)));
   // the tasks a move takes: the selected set when the row is in it, else the row
   const movingWith = (id: string) => {
     const set = selectedTasks();
@@ -446,20 +411,16 @@ export function WorkPanel({
                 far={showFar && !row.isParent ? JSON.stringify(farOf(w.id)) : ""}
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
                 collapsed={folded(w.id)}
-                detailsOpen={details.has(w.id)}
                 nextBlock={row.nextBlock}
                 waitsFor={row.waitsFor}
                 about={row.about}
                 gen={generated.get(w.id)}
                 linked={linked.get(w.id)}
                 dismissed={inputs.dismissed}
-                detailsNode={details.has(w.id) ? <WorkDetails work={w} inputs={inputs} update={update} isParent={row.isParent} result={results?.find((r) => r.id === w.id)} log={log} record={record} /> : null}
                 update={update}
                 onSelect={onSelect}
                 onToggleCollapsed={toggleCollapsed}
                 onFoldSelected={foldSelected}
-                onOpenDetails={openDetails}
-                onToggleDetails={toggleDetails}
                 addAfter={addAfter}
                 reshape={reshape}
                 onMove={moveRows}
@@ -523,20 +484,16 @@ const WorkRow = memo(function WorkRow({
   movedTo,
   far: farText,
   collapsed,
-  detailsOpen,
   nextBlock,
   about,
   waitsFor,
   gen,
   linked,
   dismissed,
-  detailsNode,
   update,
   onSelect,
   onToggleCollapsed,
   onFoldSelected,
-  onOpenDetails,
-  onToggleDetails,
   addAfter,
   reshape,
   onMove,
@@ -571,7 +528,6 @@ const WorkRow = memo(function WorkRow({
   /** where a move just took it ("" for none) */
   movedTo: string;
   collapsed: boolean;
-  detailsOpen: boolean;
   /** the next planned block, as JSON ("" for none) */
   nextBlock: string;
   about: boolean;
@@ -580,13 +536,10 @@ const WorkRow = memo(function WorkRow({
   /** its events, markers and reminders, and the next exam (a project only) */
   linked: { links: ProjectLinks; exam: Exam | null } | undefined;
   dismissed: string[] | undefined;
-  detailsNode: React.ReactNode;
   update: Update;
   onSelect: (id: string, keep?: boolean) => void;
   onToggleCollapsed: (id: string) => void;
   onFoldSelected: (fold: boolean) => void;
-  onOpenDetails: (id: string) => void;
-  onToggleDetails: (id: string) => void;
   addAfter: (id: string) => void;
   reshape: (fn: (d: PlanInput) => void, id: string) => void;
   onMove: (id: string, dir: -1 | 1) => void;
@@ -608,7 +561,7 @@ const WorkRow = memo(function WorkRow({
       if (x) x.name = v;
     }, `name-${w.id}`),
   );
-  const onOpenDetailsOrEdit = () => (onEdit ? onEdit(w.id) : onToggleDetails(w.id));
+  const onOpenDetailsOrEdit = () => onEdit?.(w.id);
   // the keys of a row, on its title or while its name is typed
   const onKeys = (e: React.KeyboardEvent<HTMLElement>) => {
     // keys from the keymap (keymap.ts: Enter, Tab, Shift+Tab, and the task moves, Alt+↑↓ and Alt+Shift+←→, unless changed)
@@ -854,7 +807,7 @@ const WorkRow = memo(function WorkRow({
                       className="flex shrink-0 items-center gap-0.5 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
                       title={`Waits for ${waitsFor}`}
                       aria-label={`Waits for ${w.after!.length}`}
-                      onClick={() => onOpenDetails(w.id)}
+                      onClick={() => onEdit?.(w.id)}
                     >
                       <Link2 className="size-3" />
                       {w.after!.length}
@@ -870,7 +823,7 @@ const WorkRow = memo(function WorkRow({
                       type="button"
                       className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
                       title="Time of its own on top of its parts; open details to change it"
-                      onClick={() => onOpenDetails(w.id)}
+                      onClick={() => onEdit?.(w.id)}
                     >
                       +{ownTime}
                     </button>
@@ -878,99 +831,9 @@ const WorkRow = memo(function WorkRow({
                 </div>
                 {linked && !collapsed && <ProjectLinksLines links={linked.links} exam={linked.exam} today={today} depth={depth + 1} onShowDay={onShowDay ? (date) => onShowDay(date, w.id) : undefined} />}
                 {gen && !collapsed && <GeneratedLine g={gen} depth={depth + 1} onOpen={onOpenWeek} removed={(dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))} onRestore={onRestore} />}
-                {detailsOpen && (
-                  <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
-                    {detailsNode}
-                  </div>
-                )}
               </div>
   );
 });
-
-/** "Repeats every N days": the task becomes a template, each occurrence its own task (core/repeat.ts). */
-function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => void, key?: string) => void; isParent: boolean }) {
-  const r = w.repeat;
-  const win = r?.window === undefined ? "next" : r.window === 0 ? "day" : "within";
-  return (
-    <Field
-      label="Repeats"
-      info={
-        isParent
-          ? "Every N days the whole group comes back with all its parts (in order, if Parts in order is on), from that day until the next one (or on the day, or within a few days). Starts above is when the repeating begins; Stops below, when it ends."
-          : "Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts above is when the repeating begins; Stops below, when it ends. Time of day: When, below."
-      }
-    >
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <NativeSelect
-          aria-label="Repeats"
-          value={r ? "yes" : "no"}
-          onChange={(v) => set((b) => setRepeating(b, v === "yes"))}
-          options={[
-            { value: "no", label: "Doesn't repeat" },
-            { value: "yes", label: "Every" },
-          ]}
-        />
-        {r && (
-          <>
-            <DurationField
-              unit="d"
-              allow={["d", "w"]}
-              value={r.every}
-              min={1}
-              max={365}
-              step={1}
-              presets={[1, 2, 3, 7, 10, 14, 30]}
-              onChange={(v) => set((b) => void (b.repeat = { ...b.repeat!, every: Math.max(1, Math.round(v)) }), `rep-${w.id}`)}
-              className="w-20"
-              aria-label="Every how many days"
-            />
-            <NativeSelect
-              aria-label="Done when"
-              value={win}
-              onChange={(v) => set((b) => setRepeatWindow(b, v as "next" | "day" | "within"))}
-              options={[
-                { value: "next", label: "before the next one" },
-                { value: "day", label: "on the day" },
-                { value: "within", label: "within some days" },
-              ]}
-            />
-            {win === "within" && (
-              <DurationField
-                unit="d"
-                allow={["d", "w"]}
-                value={r.window ?? 1}
-                min={1}
-                max={365}
-                step={1}
-                presets={[1, 2, 3, 5, 7]}
-                onChange={(v) => set((b) => void (b.repeat = { ...b.repeat!, window: Math.max(1, Math.round(v)) }), `repw-${w.id}`)}
-                className="w-20"
-                aria-label="Within how many days"
-              />
-            )}
-            <select
-            aria-label="Names of its copies"
-            value={w.generatedNames ?? ""}
-            onChange={(e) => set((b) => {
-                const v = e.target.value as "date" | "week" | "weekdates" | "none" | "";
-                if (v) b.generatedNames = v;
-                else delete b.generatedNames;
-              })}
-            className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground"
-            title="How each copy shows its date after the ↻"
-          >
-            <option value="">names: plan default</option>
-            <option value="date">names: ↻ Tue Dec 8</option>
-            <option value="week">names: ↻ W50</option>
-            <option value="weekdates">names: ↻ 7–13/12</option>
-            <option value="none">names: ↻ only</option>
-          </select>
-          </>
-        )}
-      </div>
-    </Field>
-  );
-}
 
 /** The "fake task": what the project's recurring events will make, as one line. */
 function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: GeneratedInfo; depth: number; onOpen?: () => void; removed?: string[]; onRestore?: (ids: string[]) => void }) {
@@ -1007,570 +870,4 @@ function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: Gener
       <span className="shrink-0 tabular-nums">~{fmtH(Math.round(g.hoursPerWeek * 4) / 4)}/wk</span>
     </button>
   );
-}
-
-export function WorkDetails({
-  work: w,
-  inputs,
-  update,
-  isParent,
-  result,
-  log,
-  record,
-  inEditor,
-}: {
-  work: Work;
-  inputs: PlanInput;
-  update: Update;
-  isParent: boolean;
-  result?: ScheduleBucket;
-  log: LogEntry[];
-  record: RecordLog;
-  /** under the task panel's "More settings": leave out what the panel already shows (when, at, deadline, essential, fixed blocks, hours) */
-  inEditor?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [projOpen, setProjOpen] = useState(false);
-  const { ask, dialog: askDialog } = useAsk();
-  const set = (fn: (b: Work) => void, key?: string) =>
-    update((d) => {
-      const b = d.work.find((x) => x.id === w.id);
-      if (b) fn(b);
-    }, key);
-  const from = fromGroups(inputs.work, w.id); // what it would get from its parents
-  const nested = w.parent !== undefined;
-  const dm = w.demand;
-  const tag = (own: boolean) => (own ? "" : " · inherited");
-  const priority = w.priority ?? from.priority ?? 1;
-  const follows = inEditor ? null : followsText(inputs, w, "deadline");
-  const planned = roundedUp(dm);
-
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/40 p-2.5">
-      {askDialog}
-      {result && result.shortfall >= 0.25 && <p className="text-xs font-medium text-destructive">{fmtH(result.shortfall)} short</p>}
-      {result && result.shortfall < 0.25 && result.minDemand < result.demand && (
-        <p className="text-xs text-muted-foreground">
-          {result.shrunk >= 0.25 ? `Shrunk by ${fmtH(result.shrunk)} to make room. ` : "Gets its planned time. "}
-          {fmtH(result.slack)} more could be cut before it is short.
-        </p>
-      )}
-
-      <WaitsFor work={w} inputs={inputs} log={log} set={set} />
-      {!inEditor && <PinsField work={w} inputs={inputs} log={log} update={update} />}
-      {isParent && (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => setInOrder(b, c))} aria-label="Parts in order" />
-          Parts in order: each starts once the one above is done
-        </label>
-      )}
-      {isParent && w.repeat && w.inOrder && (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch checked={!!w.overlap} onCheckedChange={(c) => set((b) => void (c ? (b.overlap = true) : delete b.overlap))} aria-label="Occurrences overlap" />
-          Occurrences overlap: each starts without waiting for the one before (off: a missed one holds up the rest)
-        </label>
-      )}
-
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label={`Starts${tag(!!w.start)}`} info={"The first day this can be worked on. Empty: from the start of the plan."}>
-          <div className="flex items-center gap-1">
-            <DateField className="flex-1" value={w.start ?? from.start ?? inputs.horizon.start} onChange={(v) => set((b) => void (b.start = v))} aria-label="Window start" refs={taskDayRefs(inputs, w, "start", set)} />
-            {w.start && <ClearButton label="Clear start" onClick={() => set((b) => clearDay(b, "start"))} />}
-          </div>
-        </Field>
-        {!inEditor && (
-          <Field label={`Deadline${tag(!!w.deadline)}`} info={"The day it must be done by. Empty: the end of the plan."}>
-            <div className="flex items-center gap-1">
-              <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" refs={taskDayRefs(inputs, w, "deadline", set)} />
-              {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => clearDay(b, "deadline"))} />}
-            </div>
-            {follows !== null && <span className="text-[11px] text-sky-200/80">follows {follows}</span>}
-          </Field>
-        )}
-        <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`} info={"Plan to be done this many days before the deadline, as a safety margin. The real deadline still shows. Type 2d, 1w…"}>
-          <div className="flex items-center gap-1">
-            <DurationField unit="d"
-              className="flex-1"
-              value={w.finishEarly ?? from.finishEarly ?? 0}
-              min={0}
-              step={1}
-              onChange={(v) => set((b) => void (b.finishEarly = Math.max(0, Math.round(v))), `early-${w.id}`)}
-              aria-label="Finish early, days before the deadline"
-            />
-            {w.finishEarly !== undefined && <ClearButton label={nested ? "Inherit finish early" : "Clear finish early"} onClick={() => set((b) => void delete b.finishEarly)} />}
-          </div>
-        </Field>
-        {result && result.to < result.deadline && (
-          <p className="self-end pb-2 text-xs text-muted-foreground">Planned to finish {formatShort(result.to)}</p>
-        )}
-      </div>
-      {!isParent && !inEditor && (
-        <Field label="When" info={"Usually shed plans it around your day. A meeting or appointment that is work can be at a set time instead, or at a time you'll pick later (you're asked in Today, as many days ahead as you say). A repeating one can be picked each time."}>
-          <WhenField w={w} set={set} today={todayISO()} replanToday={() => update((d) => void (d.replanFrom = todayISO()))} repeats={!!w.repeat || inRepeatingGroup(inputs.work, w.id)} />
-        </Field>
-      )}
-      {!isParent && !inEditor && (inputs.places?.length ?? 0) > 0 && (
-        <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free). A commute (set its work in Setup → Places): it can also be done on the way, and only tasks allowed there get that time."}>
-          <PlacesField w={w} inputs={inputs} set={set} />
-        </Field>
-      )}
-      {(isParent || w.demand.kind === "fixed") && !w.setTime && !inRepeatingGroup(inputs.work, w.id) && <RepeatField w={w} set={set} isParent={isParent} />}
-      {w.repeat && (isParent || w.demand.kind === "fixed") && !w.setTime && !w.reminder && <StopField key={w.id} w={w} inputs={inputs} update={update} />}
-
-      <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
-        <NativeSelect
-          aria-label="Demand type"
-          value={dm.kind}
-          onChange={(kind) =>
-            set((b) => {
-              sureLength(b);
-              b.demand = demandAs(kind, b.demand, isParent);
-            })
-          }
-          options={(Object.keys(KIND_LABEL) as Demand["kind"][]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
-          className="w-full"
-        />
-      </Field>
-      {!(inEditor && !isParent && dm.kind === "fixed") && <DemandEditor work={w} set={set} />}
-      {isParent && ownTimeText(w) === null && <p className="text-xs text-muted-foreground">Usually 0h: the time comes from its parts.</p>}
-      {planned !== null && (
-        <p className="text-xs text-muted-foreground">Planned as {fmtH(planned)}: plans use 15-minute slots.</p>
-      )}
-
-      <Field label={`Priority ×${priority.toFixed(1)}${tag(w.priority !== undefined || !nested)}`} info={"When there is not enough time, lower priority is cut first; when there is spare time, higher priority gets it first."}>
-        <div className="flex items-center gap-1">
-          <Slider className="flex-1" min={0.2} max={3} step={0.1} value={priority} onValueChange={(v) => set((b) => void (b.priority = v as number), `prio-${w.id}`)} aria-label="Priority" />
-          {w.priority !== undefined && <ClearButton label={nested ? "Inherit priority" : "Reset priority"} onClick={() => set((b) => void delete b.priority)} />}
-        </div>
-      </Field>
-
-      {!inEditor && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch
-            checked={w.essential ?? from.essential ?? false}
-            onCheckedChange={(c) => set((b) => void (b.essential = c))}
-            aria-label="Essential"
-          />
-          <span className="flex-1">
-            Essential: cut only after everything else{tag(w.essential !== undefined || !nested)}
-          </span>
-          {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
-        </div>
-      )}
-
-      {!inEditor && !isParent && !w.reminder && (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input type="checkbox" checked={!!w.doneWhenOver} onChange={(e) => set((b) => setDoneWhenOver(b, e.target.checked))} />
-          Done once it&apos;s over (a meeting: marked done when its time has passed)
-        </label>
-      )}
-
-      {!isParent && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <button
-            type="button"
-            className="flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-foreground hover:bg-muted/40"
-            aria-expanded={projOpen}
-            onClick={() => setProjOpen((o) => !o)}
-            title="Move this task to another project"
-          >
-            Project: {w.parent ? (projectOfTask(inputs.work, w.id)?.name ?? "?") : "No project"}
-            <ChevronDown className="size-3" />
-          </button>
-          <button
-            type="button"
-            className="ml-auto underline-offset-2 hover:text-foreground hover:underline"
-            title="Make one copy of this task in each project (e.g. SO, IRM); each keeps its own time and progress"
-            onClick={() => void splitByProject(w, { inputs, log, ask, update, record })}
-          >
-            Split by project…
-          </button>
-        </div>
-      )}
-      {projOpen && (
-        <ProjectList
-          projects={projectsToPick(inputs, log)}
-          value={w.parent ? (projectOfTask(inputs.work, w.id)?.id ?? null) : null}
-          allowNone
-          onPick={(id) => {
-            update((d) => putInProject(d, w.id, id));
-            setProjOpen(false);
-          }}
-          onNew={(name) => {
-            update((d) => putInNewProject(d, w.id, name));
-            setProjOpen(false);
-          }}
-        />
-      )}
-
-      <button type="button" className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen((o) => !o)}>
-        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />} Session rules
-      </button>
-      {open && (
-        <div className="grid grid-cols-2 gap-1.5">
-          <Field label={`Min session${tag(w.minSession !== undefined)}`} info={"The shortest session for this task: on a day it is planned, it gets at least this much."}>
-            <DurationField
-              value={w.minSession ?? from.minSession ?? inputs.modifiers.minSession}
-              min={0}
-              step={0.25}
-              onChange={(v) => set((b) => void (b.minSession = v), `mins-${w.id}`)}
-              aria-label="Min session"
-            />
-          </Field>
-          <Field label={`Max per day${tag(w.maxPerDay !== undefined)}`} info={"Never more than this on one day."}>
-            <DurationField
-              value={w.maxPerDay ?? from.maxPerDay ?? 24}
-              min={0}
-              max={24}
-              step={0.5}
-              onChange={(v) => set((b) => void (b.maxPerDay = v >= 24 ? undefined : v), `maxd-${w.id}`)}
-              aria-label="Max per day"
-            />
-          </Field>
-          <Field
-            label={`Spread${tag(w.spread !== undefined)}`}
-            info={"Spaced sittings, for reviews: at most one day with time for it in this many days running (2 = never two days in a row). 1 = no limit. The length of a sitting is Max per day."}
-          >
-            <NumField
-              value={w.spread ?? from.spread ?? 1}
-              min={1}
-              max={30}
-              step={1}
-              suffix="days"
-              onChange={(v) => set((b) => void (b.spread = v >= 2 ? Math.round(v) : undefined), `spread-${w.id}`)}
-              aria-label="Spread"
-            />
-          </Field>
-          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2" info={"Blocks: longer sessions, one thing per day (a preference). At the minimum it's a rule for short tasks: one with 1h30 or less left is done in one session, never spread over days. Mixed: shorter sessions shared with other tasks."}>
-            <Slider
-              min={0}
-              max={1}
-              step={0.05}
-              value={w.mixing ?? from.mixing ?? inputs.modifiers.mixing}
-              onValueChange={(v) => set((b) => void (b.mixing = v as number), `mix-${w.id}`)}
-              aria-label="Mixing"
-            />
-          </Field>
-          <Field label={`Time of day${tag(w.when !== undefined)}`} info={"Which part of the day this goes in when the day is laid out. Only a preference: it never changes how many hours it gets."}>
-            <NativeSelect
-              aria-label="Time of day"
-              value={WHEN_PRESETS.includes(w.when ?? from.when ?? "") ? (w.when ?? from.when ?? "") : "custom"}
-              onChange={(v) => {
-                if (v === "custom") {
-                  const [a0, b0] = (w.when && /^\d\d:\d\d-\d\d:\d\d$/.test(w.when) ? w.when : "18:00-22:00").split("-");
-                  void ask({
-                    title: `Time of day for ${w.name}`,
-                    fields: [
-                      { label: "From", value: a0, type: "time" },
-                      { label: "To", value: b0, type: "time" },
-                    ],
-                    check: ([a, b]) => (a && b && a < b ? null : "The end must be after the start."),
-                  }).then((r) => r && set((x) => void (x.when = `${r[0]}-${r[1]}`)));
-                } else set((b) => void (v ? (b.when = v) : delete b.when));
-              }}
-              options={[
-                { value: "", label: "Any time" },
-                { value: "morning", label: "Morning" },
-                { value: "afternoon", label: "Afternoon" },
-                { value: "evening", label: "Evening" },
-                { value: "custom", label: WHEN_PRESETS.includes(w.when ?? from.when ?? "") ? "Time range…" : (w.when ?? from.when)! },
-              ]}
-            />
-          </Field>
-          <Field label={`Sitting${tag(w.sitting !== undefined)}`} info={"How long one sitting is: a day's time for it is never split into pieces shorter than the first number, and is split once it is longer than the second."}>
-            <div className="flex items-center gap-1">
-              <DurationField
-                value={(w.sitting ?? from.sitting)?.min ?? 0}
-                min={0}
-                max={24}
-                step={0.25}
-                onChange={(v) => set((b) => setSitting(b, "min", v), `sit-${w.id}`)}
-                aria-label="Sitting at least"
-              />
-              <span className="text-xs text-muted-foreground">–</span>
-              <DurationField
-                value={(w.sitting ?? from.sitting)?.max ?? 0}
-                min={0}
-                max={24}
-                step={0.25}
-                onChange={(v) => set((b) => setSitting(b, "max", v), `sit-${w.id}`)}
-                aria-label="Sitting at most"
-              />
-            </div>
-          </Field>
-          {hasSessionRules(w) && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="col-span-2 justify-self-start"
-              onClick={() => set(clearSessionRules)}
-            >
-              {nested ? "Inherit session rules" : "Use default session rules"}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** What this waits for, as rows (waits-table.tsx), and the shared task picker to add or remove more (no loops, not its own parent or parts). */
-function WaitsFor({ work: w, inputs, log, set }: { work: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void, key?: string) => void }) {
-  const after = w.after ?? [];
-  const [open, setOpen] = useState(false);
-  return (
-    <Field label="Waits for — starts once these are done" info={"This task is only planned after the ones listed here are finished, or once enough of them is in: press “all” on one to say how much, like 50% or 2h. Pick several (Shift+click, Ctrl+click, Shift+arrows) and it goes to each of them."}>
-      <WaitsTable work={w} inputs={inputs} set={set} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button size="xs" variant="outline" className="border-dashed" onClick={() => setOpen(true)}>
-          <Plus /> {after.length ? "Change" : "Pick"}
-        </Button>
-        {after.length === 0 && <span className="text-xs text-muted-foreground/70">nothing: it can start any time</span>}
-      </div>
-      {open && <WaitsForDialog work={w} inputs={inputs} log={log} onOpenChange={setOpen} onToggle={(id) => set((b) => (after.includes(id) ? stopWaitingFor(b, id) : waitFor(b, id)))} />}
-    </Field>
-  );
-}
-
-/** Picks what a task waits for from the shared task list: tasks, and the groups and projects it could wait for as a whole. */
-function WaitsForDialog({ work: w, inputs, log, onOpenChange, onToggle }: { work: Work; inputs: PlanInput; log: LogEntry[]; onOpenChange: (o: boolean) => void; onToggle: (id: string) => void }) {
-  const [q, setQ] = useState("");
-  const [mode] = useSearchMode();
-  const today = useToday();
-  const after = w.after ?? [];
-  // worked out once, not on every letter typed
-  const choices = useMemo(() => waitChoices(inputs, w, log, today), [inputs, w, log, today]);
-  const rows = findWaitChoices(choices, q, mode, today, inputs);
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{w.name || "This task"} waits for…</DialogTitle>
-          <DialogDescription>Pick what has to be done before it starts (as many as you like). A project or group counts as done when everything in it is.</DialogDescription>
-        </DialogHeader>
-        <TaskList rows={rows} query={q} onQuery={setQ} today={today} autoFocus series={false} onPick={(r) => onToggle(r.w.id)} selected={(r) => after.includes(r.w.id)} />
-        <DialogFooter>
-          <span className="mr-auto self-center text-xs text-muted-foreground">{after.length ? `Waits for ${after.length}` : "Waits for nothing"}</span>
-          <Button onClick={() => onOpenChange(false)}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Where this task is held in place: pinned hours or times (Time…, a drag, Do now,
- * a dragged block, hours set on a day) and time already logged. Pins can be
- * removed here; logged time is history (change it in Review).
- */
-function PinsField({ work: w, inputs, log, update }: { work: Work; inputs: PlanInput; log: LogEntry[]; update: Update }) {
-  // fixed blocks (0h holds are bookkeeping, not shown)
-  const { pins, logged } = heldAndLogged(inputs.locks, log, w.id);
-  if (!pins.length && !logged.length) return null;
-  return (
-    <div className="flex flex-col gap-1 text-xs" aria-label="Pinned and logged">
-      {pins.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="text-muted-foreground" title="Fixed blocks: held on that day whatever else the plan does, even before what it waits for">Fixed:</span>
-          {pins.map(({ l, i }) => (
-            <span key={i} className="flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 tabular-nums">
-              {formatShort(l.date)} {l.start ? `${l.start} · ${fmtH(l.hours)}` : `· ${fmtH(l.hours)} held`}
-              <button type="button" className="ml-0.5 text-muted-foreground hover:text-red-300" aria-label={`Unfix ${l.date}`} title={l.slot ? "Remove the time range this came from" : "Unfix: the plan decides that day again"} onClick={() => update((d) => unfix(d, l, todayISO()))}>
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
-          {pins.length > 1 && (
-            <Button size="xs" variant="ghost" onClick={() => update((d) => unfixAll(d, w.id))}>
-              Unfix all
-            </Button>
-          )}
-        </div>
-      )}
-      {logged.length > 0 && (
-        <p className="text-muted-foreground tabular-nums" title="Time you checked in; it stays on its day (change it in Review)">
-          Logged: {logged.map((a) => `${formatShort(a.date)} · ${fmtLogged(a.hours)}`).join(", ")}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, key?: string) => void }) {
-  const dm = work.demand;
-  const k = (s: string) => `dm-${s}-${work.id}`;
-  switch (dm.kind) {
-    case "fixed": {
-      const ranged = dm.min !== undefined || dm.max !== undefined;
-      const toggle = (
-        <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title="Let the plan shrink it toward a minimum when time is tight">
-          <Switch
-            checked={ranged}
-            onCheckedChange={(on) => set((b) => setRanged(b, on))}
-            aria-label="Range estimate"
-          />
-          Range
-        </label>
-      );
-      if (!ranged)
-        return (
-          <div className="flex items-center gap-2">
-            <DurationField className="flex-1" value={dm.hours} min={0} step={1} onChange={(v) => set((b) => giveLength(b, v), k("h"))} aria-label="Hours" />
-            {toggle}
-          </div>
-        );
-      // keep min ≤ plan ≤ max as any of them is edited
-      const put = (which: "min" | "hours" | "max", v: number) =>
-        set((b) => setInRange(b, which, v), k(which));
-      return (
-        <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-3 gap-1.5">
-            <Field label="At least">
-              <DurationField value={dm.min ?? dm.hours} min={0} step={0.25} onChange={(v) => put("min", v)} aria-label="At least" />
-            </Field>
-            <Field label="Plan">
-              <DurationField value={dm.hours} min={0} step={0.25} onChange={(v) => put("hours", v)} aria-label="Planned hours" />
-            </Field>
-            <Field label="At most">
-              <DurationField value={dm.max ?? dm.hours} min={0} step={0.25} onChange={(v) => put("max", v)} aria-label="At most" />
-            </Field>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">Shrinks toward &ldquo;at least&rdquo; when the plan is tight.</p>
-            {toggle}
-          </div>
-        </div>
-      );
-    }
-    case "rate":
-      return (
-        <div className="flex items-center gap-1.5">
-          <DurationField
-            className="flex-1"
-            value={dm.hours}
-            min={0}
-            step={0.5}
-            onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))}
-            aria-label="Hours"
-          />
-          <span className="text-xs text-muted-foreground">per</span>
-          <NativeSelect
-            aria-label="Period"
-            value={dm.per}
-            onChange={(per) => set((b) => void ((b.demand as typeof dm).per = per))}
-            options={[
-              { value: "week", label: "week" },
-              { value: "month", label: "month" },
-            ]}
-          />
-          {dm.per === "week" && (
-            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Hold every calendar week to its own total (a habit), instead of one total over the whole window">
-              <input
-                type="checkbox"
-                checked={!!dm.each}
-                onChange={(e) => set((b) => void (e.target.checked ? ((b.demand as typeof dm).each = true) : delete (b.demand as typeof dm).each))}
-              />
-              each week
-            </label>
-          )}
-        </div>
-      );
-    case "share":
-      return (
-        <Field label={`Weight ${dm.weight.toFixed(1)} — relative to other shares`}>
-          <Slider
-            min={0.1}
-            max={5}
-            step={0.1}
-            value={dm.weight}
-            onValueChange={(v) => set((b) => void ((b.demand as typeof dm).weight = v as number), k("w"))}
-            aria-label="Share weight"
-          />
-        </Field>
-      );
-    case "fill":
-      return (
-        <div className="flex gap-1">
-          {WEEKDAY_SHORT.map((w, i) => {
-            const on = dm.weekdays.includes(i);
-            return (
-              <button
-                key={w}
-                type="button"
-                aria-pressed={on}
-                onClick={() => set((b) => void ((b.demand as typeof dm).weekdays = on ? dm.weekdays.filter((x) => x !== i) : [...dm.weekdays, i].sort()))}
-                className={cn("h-7 flex-1 rounded-md border text-xs", on ? "border-primary bg-primary/20 text-foreground" : "border-border text-muted-foreground")}
-              >
-                {w[0]}
-              </button>
-            );
-          })}
-        </div>
-      );
-    case "derived": {
-      const { base, total } = contentHours(dm);
-      return (
-        <div className="flex flex-col gap-1.5 rounded-md bg-muted/40 p-2">
-          {dm.items.map((it, idx) => (
-            <div key={it.id} className="flex items-center gap-1 text-sm">
-              <NumField
-                className="w-12"
-                value={it.units}
-                min={0}
-                step={1}
-                onChange={(v) => set((b) => void ((b.demand as typeof dm).items[idx].units = v), k(`u${it.id}`))}
-                aria-label="Units"
-              />
-              <Input
-                className="h-7 min-w-0 flex-1 px-2 text-sm"
-                value={it.label}
-                onChange={(e) => set((b) => void ((b.demand as typeof dm).items[idx].label = e.target.value), k(`l${it.id}`))}
-                aria-label="Item"
-              />
-              <span className="text-xs text-muted-foreground">×</span>
-              <DurationField
-                className="w-20"
-                value={it.hoursPerUnit}
-                min={0}
-                step={0.25}
-                onChange={(v) => set((b) => void ((b.demand as typeof dm).items[idx].hoursPerUnit = v), k(`h${it.id}`))}
-                aria-label="Hours per unit"
-              />
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Remove item"
-                onClick={() => set((b) => void ((b.demand as typeof dm).items = dm.items.filter((x) => x.id !== it.id)))}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-          <Button
-            size="xs"
-            variant="ghost"
-            className="self-start"
-            onClick={() => set((b) => void (b.demand as typeof dm).items.push({ id: uid(), label: "Topics", units: 1, hoursPerUnit: 1 }))}
-          >
-            <Plus /> Item
-          </Button>
-          <div className="grid grid-cols-2 gap-1.5">
-            <Field label="Difficulty ×">
-              <NumField value={dm.difficulty} min={0} step={0.1} onChange={(v) => set((b) => void ((b.demand as typeof dm).difficulty = v), k("diff"))} aria-label="Difficulty" />
-            </Field>
-            <Field label="Volume / credits ×">
-              <NumField value={dm.volume} min={0} step={0.1} onChange={(v) => set((b) => void ((b.demand as typeof dm).volume = v), k("vol"))} aria-label="Volume" />
-            </Field>
-          </div>
-          <p className="text-xs tabular-nums text-muted-foreground">
-            {fmtH(base)} × {dm.difficulty} × {dm.volume} = <span className="font-medium text-foreground">{fmtH(total)}</span>
-          </p>
-        </div>
-      );
-    }
-  }
-}
-
-export function mixLabel(m: number) {
-  return m <= 0 ? "minimum: short tasks in one go" : m < 0.34 ? "big blocks" : m > 0.66 ? "interleaved" : "balanced";
 }

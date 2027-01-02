@@ -25,6 +25,12 @@ function meeting(): PlanInput {
 }
 const saved = () => JSON.parse(screen.getByTestId("plan").textContent!)[0];
 
+/** From the panel's ⋯. */
+function fromMenu(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByText(name));
+}
+
 describe("the task panel", () => {
   it("the name is one line to save, however many it shows on: Enter saves it, pasted line breaks are spaces", () => {
     render(<Harness start={meeting()} />);
@@ -73,21 +79,36 @@ describe("the task panel", () => {
     expect(saved().doneWhenOver).toBeUndefined();
   });
 
-  it("shows a block's actions and the task's in two groups, and only the task without a block", () => {
+  it("keeps the five buttons in place: a block's when one is picked, grey with why when they can't be used; the rest under ⋯", () => {
     const p = meeting();
-    const a = (of: "block" | "task", label: string) => ({ of, label, run: () => {} });
+    const ran: string[] = [];
+    const a = (of: "block" | "task", label: string) => ({ of, label, run: () => void ran.push(label) });
     const panel = (block?: { date: string; start: number; end: number; status?: string }) => (
-      <TaskEditor workId="m" inputs={p} sched={null} log={[]} update={() => {}} record={() => {}} onClose={() => {}} block={block} blockActions={block && [a("block", "Skip"), a("task", "Finish the task")]} />
+      <TaskEditor workId="m" inputs={p} sched={null} log={[]} update={() => {}} record={() => {}} onClose={() => {}} block={block} blockActions={block && [a("block", "Skip"), a("block", "−15m"), a("task", "Finish the task")]} />
     );
     const { rerender } = render(panel({ date: today, start: 1320, end: 1380, status: "partial" }));
-    const block = screen.getByRole("group", { name: "This block" });
-    const task = screen.getByRole("group", { name: "The task" });
-    expect(block.textContent).toContain("today, 22:00–23:00 (partly done)");
-    expect([...block.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Skip"]);
-    expect([...task.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Finish the task", "Pomodoro for this"]);
+    const five = () => [...screen.getByRole("toolbar", { name: "Task actions" }).querySelectorAll<HTMLButtonElement>("button[data-act]")];
+    const grey = () => five().filter((b) => b.getAttribute("aria-disabled") === "true").map((b) => b.textContent);
+    expect(screen.getByTestId("selected-state").textContent).toMatch(/Partly done .*22:00–23:00/);
+    expect(five().map((b) => b.dataset.act)).toEqual(["start", "done", "partly", "skip", "time"]);
+    expect(grey()).toEqual(["Partly… it’s partly done", "Time… it’s partly done"]);
+    act(() => void fireEvent.click(screen.getByRole("button", { name: /^Skip/ })));
+    expect(ran).toEqual(["Skip"]);
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "More actions" })));
+    const menu = () => [...document.querySelectorAll<HTMLButtonElement>("[data-keylist] li button")].filter((b) => b.closest('[aria-label="More actions"]'));
+    expect(menu().map((b) => b.querySelector("span")!.textContent)).toEqual(["This block +30m", "This block −15m", "Unfix this block", "Pomodoro for this", "Move up", "Move down", "Move to…", "Add a part", "Split by project…", "Make it a reminder", "Finish the task", "Delete"]);
+    // one that can't be used is there, says why, and does nothing
+    const more = menu().find((b) => b.textContent!.startsWith("This block +30m"))!;
+    expect([more.getAttribute("aria-disabled"), more.textContent]).toEqual(["true", "This block +30m it’s checked in"]);
+    act(() => void fireEvent.click(more));
+    act(() => void fireEvent.click(menu().find((b) => b.textContent!.startsWith("This block −15m"))!));
+    expect(ran).toEqual(["Skip", "−15m"]);
     rerender(panel());
-    expect(screen.queryByRole("group", { name: "This block" })).toBeNull();
-    expect(screen.getByRole("group", { name: "The task" })).toBeTruthy();
+    // the same five, in the same places
+    expect(five().map((b) => b.dataset.act)).toEqual(["start", "done", "partly", "skip", "time"]);
+    expect(grey()).toEqual(["Partly… no block picked", "Skip no block picked"]);
+    act(() => void fireEvent.click(five()[3]));
+    expect(ran).toEqual(["Skip", "−15m"]);
   });
 
   it("shows where the task sits and moves it to the top level's end with ↓", () => {
@@ -95,7 +116,7 @@ describe("the task panel", () => {
     p.work.push({ ...p.work[0], id: "n", name: "Other" });
     render(<Harness start={p} />);
     expect(screen.getByText(/Top level · 1 of 2/)).toBeTruthy();
-    act(() => void fireEvent.click(screen.getByLabelText("Move down")));
+    fromMenu("Move down");
     expect(screen.getByText(/Top level · 2 of 2/)).toBeTruthy();
   });
 
@@ -105,11 +126,13 @@ describe("the task panel", () => {
     p.work = [g("Thesis"), g("Read", "Thesis"), g("Admin"), { ...p.work[0], parent: "Admin" }, g("Taxes", "Admin")];
     render(<Harness start={p} />);
     expect(screen.getByText(/Admin · 1 of 2/)).toBeTruthy();
-    act(() => void fireEvent.click(screen.getByLabelText("Move up")));
+    fromMenu("Move up");
     expect(screen.getByText(/Thesis · 2 of 2/)).toBeTruthy();
     // the top of the list: nothing above
-    act(() => void fireEvent.click(screen.getByLabelText("Move up")));
-    expect((screen.getByLabelText("Move up") as HTMLButtonElement).disabled).toBe(true);
+    fromMenu("Move up");
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "More actions" })));
+    expect(screen.getByRole("button", { name: /^Move up/ }).textContent).toContain("it’s the first");
+    expect(screen.getByRole("button", { name: /^Move up/ }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("each button group is one Tab stop; arrows move inside it, and pick in a radio group", () => {

@@ -41,7 +41,8 @@ test("a later block 15m less from Selection, then Undo brings back the same day"
   const b = blocks(page).last();
   const key = (await b.getAttribute("data-block"))!;
   await b.locator("button:not([data-keylist-aside] button)").first().click();
-  await page.getByRole("group", { name: "This block" }).getByRole("button", { name: "−15m" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: /^This block −15m/ }).click();
   await expect(page.getByTestId("block-note")).toContainText("15m shorter");
   await settled(page);
   expect(await day(page)).not.toEqual(before);
@@ -63,7 +64,7 @@ test("$ -15m changes the picked block; Time… reads an end", async ({ page }) =
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("block-note")).toContainText("15m shorter");
   await settled(page);
-  await page.getByRole("group", { name: "This block" }).getByRole("button", { name: /^Time…/ }).click();
+  await page.getByRole("toolbar", { name: "Task actions" }).getByRole("button", { name: /^Time…/ }).click();
   const at = start(key);
   const end = `${String(Math.floor((at + 30) / 60)).padStart(2, "0")}:${String((at + 30) % 60).padStart(2, "0")}`;
   await page.getByLabel("Length", { exact: true }).fill(`until ${end}`);

@@ -44,6 +44,7 @@ import { DurationField } from "./fields";
 import { uid } from "@/logic/ids";
 import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
+import { EventPanel } from "./event-panel";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
 import { blockSays, blockStatus, SKIP_TITLE } from "@/logic/blocks";
@@ -92,7 +93,6 @@ export function TodayView({
   resolve,
   onJump,
   onSource,
-  renderMore,
   reveal,
   command,
   onCommandDone,
@@ -125,8 +125,6 @@ export function TodayView({
   onJump?: (workId: string) => void;
   /** the ↻ on a generated task: open the class or repeating task that made it */
   onSource?: (s: GeneratedSource) => void;
-  /** a task's other settings (Projects' details), folded in its editor */
-  renderMore?: (workId: string) => React.ReactNode;
   /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
   onOpenTask?: (t: { workId: string; block?: { date: string; start: number; end: number } }) => void;
 }) {
@@ -637,7 +635,6 @@ export function TodayView({
         setDate(clamp(d));
       }}
       onJump={onJump && inputs.work.some((w) => w.id === openTask.workId) ? (id) => onJump(id) : undefined}
-      more={renderMore?.(openTask.workId)}
     />
   );
 
@@ -884,42 +881,17 @@ export function TodayView({
         {o.rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
       </ol>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-border/60 p-3" aria-label="Day summary">
-        <div className="flex items-baseline justify-between gap-2 text-sm">
-          <span>
-            <span className="font-semibold tabular-nums">{fmtLogged(o.done)}</span> <span className="text-muted-foreground">done</span>
-            <span className="text-muted-foreground"> · </span>
-            <span className="font-semibold tabular-nums">{fmtH(o.ahead)}</span> <span className="text-muted-foreground">ahead</span>
-          </span>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {fmtH(o.planned)} planned
-            {inputs.capacity.workCap?.[weekdayIndex(date)] != null && ` · at most ${fmtH(inputs.capacity.workCap[weekdayIndex(date)]!)} of work`}
-          </span>
-        </div>
-        <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
-          <div className="bg-emerald-400/80" style={{ width: `${Math.min(100, (o.done / Math.max(o.planned, o.done, 0.25)) * 100)}%` }} />
-        </div>
-        {isToday && (current || next) && (
-          <div className="flex flex-col gap-0.5 text-sm">
-            {current && (
-              <span>
-                <span className="text-xs font-medium text-emerald-300 uppercase">Now</span> {rowName(current)} <span className="text-xs text-muted-foreground">until {toClock(current.end)}</span>
-                {current.kind === "session" && !current.status && (
-                  <Button size="xs" variant="ghost" className="ml-1" title="Pomodoro for this: focus and rest until the block ends" onClick={() => runCommand("pomodoro-now")}>
-                    <Tomato part={1} className="size-3.5" /> Pomodoro
-                  </Button>
-                )}
-              </span>
-            )}
-            {next && (
-              <span>
-                <span className="text-xs font-medium text-muted-foreground uppercase">Next</span> {rowName(next)} <span className="text-xs text-muted-foreground">at {toClock(next.start)}</span>
-              </span>
-            )}
-          </div>
-        )}
-        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
-      </section>
+      {/* the list says what is now and next, and the Week has the day to drag in (user, 2 Jan 2027) */}
+      <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm" aria-label="Day summary" role="group">
+        <span>
+          <span className="font-semibold tabular-nums">{fmtLogged(o.done)}</span> <span className="text-muted-foreground">done · </span>
+          <span className="font-semibold tabular-nums">{fmtH(o.ahead)}</span> <span className="text-muted-foreground">ahead</span>
+        </span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {fmtH(o.planned)} planned
+          {inputs.capacity.workCap?.[weekdayIndex(date)] != null && ` · at most ${fmtH(inputs.capacity.workCap[weekdayIndex(date)]!)} of work`}
+        </span>
+      </p>
       </>)}
 
 
@@ -1085,16 +1057,19 @@ export function TodayView({
 
       {openedEvent && (
         <InSelection owner="event">
-          <EventDetail
-            row={openedEvent}
-            date={date}
+          <EventPanel
+            key={`${openedEvent.event.eventId}|${date}`}
+            e={inputs.events.find((x) => x.id === openedEvent.event.eventId)}
+            inputs={inputs}
+            update={update}
+            day={{ event: openedEvent.event, start: openedEvent.start, end: openedEvent.end, date, past: !!openedEvent.past }}
+            title={openedEvent.event.title}
             color={colorOf(openedEvent)}
-            events={inputs.events}
             list={isList}
             takes={isList ? takesFromList(inputs, date, openedEvent.event) : undefined}
             onEvent={eventActions(openedEvent)}
             between={betweenOf(openedEvent)}
-            onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
+            links={onSource ? [{ label: "Show it on the Calendar", title: "The event itself, on the Calendar", run: () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) }] : []}
             onClose={() => {
               setEventKey(null);
               releaseSelection("event");
@@ -1596,63 +1571,6 @@ function EventActions({ row: r, list, between, onEvent }: { row: EventRow; /** o
         Replaced
       </Button>
     </>
-  );
-}
-
-/** An event's occurrence in Selection: when and what it is, what to do with it this day, and where it's defined. */
-function EventDetail({
-  row: r,
-  date,
-  color,
-  events,
-  list,
-  takes,
-  between,
-  onEvent,
-  onEdit,
-  onClose,
-}: {
-  row: EventRow;
-  date: string;
-  color: string;
-  events: PlanInput["events"];
-  /** on a List day */
-  list?: boolean;
-  /** minutes it takes from the List day */
-  takes?: number;
-  between?: Between;
-  onEvent?: (action: EventAction, amount?: WorkAmount) => void;
-  onEdit?: () => void;
-  onClose: () => void;
-}) {
-  const note = changeNote(events, r.event);
-  return (
-    <section className="flex flex-col gap-3 p-3 text-sm" aria-label="Event details">
-      <div className="flex items-start gap-2">
-        <span className="mt-1 inline-block size-3 shrink-0 rounded-sm" style={{ background: color }} />
-        <h3 className="min-w-0 flex-1 text-base font-semibold break-words">{r.event.title}</h3>
-        <Button size="icon-xs" variant="ghost" aria-label="Close the event" onClick={onClose}>
-          <X />
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        {formatShort(date)} · {occurrenceLabel(r.event)} · {fmtH((r.end - r.start) / 60)}{r.event.span && " this day"}
-        {r.event.category && ` · ${r.event.category}`}
-      </p>
-      {note && <p className="text-xs text-sky-300">{note.detail}</p>}
-      {r.event.freeFrom !== undefined && <p className="text-xs text-emerald-300">{workingLabel(r.event)}</p>}
-      {list && <p className="text-xs text-muted-foreground">{takesLabel(takes) ?? "takes nothing of the day's hours"}</p>}
-      {onEvent && (
-        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="This day only">
-          <EventActions row={r} list={list} between={between} onEvent={onEvent} />
-        </div>
-      )}
-      {onEdit && (
-        <Button size="xs" variant="outline" className="self-start" onClick={onEdit} title="The event itself, on the Calendar">
-          Edit the event →
-        </Button>
-      )}
-    </section>
   );
 }
 

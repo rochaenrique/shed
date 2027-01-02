@@ -4,6 +4,7 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { dayGoalText } from "./day-goal";
 import { createListeners } from "./device";
+import { dayChoice } from "./drawings";
 import { pomodoroRun } from "./pomodoro";
 import { pickProject, pictureNow, shownOf, type Now } from "./progress-animation";
 import { movesOnLog, progressInCorner, progressInFocus, progressInPomodoro, type Switch } from "./switches";
@@ -44,7 +45,7 @@ export const PLACES: Record<"focus" | "pomodoro", { name: string; shows: Switch 
 /** Now, for progress-animation.ts. */
 export function nowFor(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], t = Date.now()): Now {
   const d = new Date(t);
-  return { inputs, sched, log, run: pomodoroRun(), today: todayISO(d), minute: d.getHours() * 60 + d.getMinutes(), now: t, onLog: movesOnLog.on(), goal: dayGoalText() };
+  return { inputs, sched, log, run: pomodoroRun(), today: todayISO(d), minute: d.getHours() * 60 + d.getMinutes(), now: t, onLog: movesOnLog.on(), goal: dayGoalText(), days: dayChoice() };
 }
 
 const ASKED: Record<string, GarageAsk | undefined> = { "garage-walk": "walk", "garage-story": "story", "garage-replay": "replay" };
@@ -53,7 +54,10 @@ export function runGarage(id: string, { now, target, given, say }: { now: Now; t
   const own = target ? shownOf(now, target)?.project : null;
   const project = given ? own : (view?.project ?? own ?? pictureNow(now));
   if (!project) return say?.(given ? "That project has no progress animation. Pick one in its panel." : "Today has no work planned, so there is no progress to show. A project can have an animation too: pick one in its panel.");
-  openGarageView(project, ASKED[id]);
+  const ask = ASKED[id];
+  // only the garage is a place to walk in
+  if ((ask === "walk" || ask === "story") && shownOf(now, project)?.animation !== "car") return say?.("Only the car's garage can be walked in.");
+  openGarageView(project, ask);
 }
 
 /** `animation-show-project`, `-day`: whose picture Focus, Pomodoro and the corner show. `target`: a project's id. */

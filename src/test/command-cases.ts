@@ -1,3 +1,4 @@
+import { ANIMATIONS } from "@/logic/drawings";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { changes, closeApp, loadApp, openApp, pass, pick, run, snapshot } from "./app";
 import { dayFile } from "./day-plan";
@@ -77,7 +78,8 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "layout-defaults": { run: ["layout-remove"] },
   "routine-show-all": { device: { "shed.routineHidden": '["sport"]' } },
   // only a project has a progress animation
-  "task-animation-car": { task: "letters" },
+  ...Object.fromEntries(["random", ...ANIMATIONS.map((a) => a.id)].map((x) => [`task-animation-${x}`, { task: "letters" }])),
+  "animation-day-car": { run: ["animation-day-moon"] },
   ...Object.fromEntries(["task-animation-none", "garage-open", "garage-walk", "garage-story", "garage-replay"].map((id) => [id, { task: "letters", run: ["task-animation-car"] }])),
   "animation-moves-log": { run: ["animation-moves-live"] },
   "animation-show-project": { task: "letters", run: ["task-animation-car"] },

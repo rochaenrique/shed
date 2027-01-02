@@ -7,15 +7,34 @@ exports[`what each command does > add 1`] = `
 ]
 `;
 
-exports[`what each command does > animation-corner-on 1`] = `
+exports[`what each command does > animation-day-sundial 1`] = `
 [
-  "device.shed.progressInCorner: off → gone",
+  "device.shed.progressDay: – → sundial",
 ]
 `;
 
-exports[`what each command does > animation-pomodoro-off 1`] = `
+exports[`what each command does > animation-focus-off 1`] = `
 [
-  "device.shed.progressInPomodoro: – → off",
+  "device.shed.progressInFocus: – → off",
+]
+`;
+
+exports[`what each command does > animation-moves-log 1`] = `
+[
+  "device.shed.progressOnLog: off → gone",
+]
+`;
+
+exports[`what each command does > animation-show-day 1`] = `
+[
+  "device.shed.progressShows: admin → gone",
+]
+`;
+
+exports[`what each command does > animation-show-project 1`] = `
+[
+  "shows.said: ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"] → ["Focus shows the progress of “Admin” instead of the day's."]",
+  "device.shed.progressShows: – → admin",
 ]
 `;
 
@@ -172,12 +191,12 @@ exports[`what each command does > find-in-view 1`] = `
 ]
 `;
 
-exports[`what each command does > garage-replay 1`] = `
+exports[`what each command does > garage-walk 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Garage of Admin”"]",
   "shows.focus: "nothing" → "dialog “Garage of Admin”"",
   "app.garage.project: – → "admin"",
-  "app.garage.asked: – → "replay"",
+  "app.garage.asked: – → "walk"",
 ]
 `;
 
@@ -186,14 +205,7 @@ exports[`what each command does > give-skip 1`] = `
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “It never gives time”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
-]
-`;
-
-exports[`what each command does > ics-in 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Import a calendar”"]",
-  "shows.focus: "nothing" → "button “Choose a file…”"",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -238,8 +250,9 @@ exports[`what each command does > list-add-event 1`] = `
   "app.selection.panel: null → "events-list"",
   "app.layout.now: "plan" → "setup"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar [events] markers routines text places plan-settings","*[selection]"]",
-  "shows.focus: "nothing" → "input “Title”"",
-  "shows.headings: ["Projects"] → ["New event"]",
+  "shows.focus: "nothing" → "textarea “Title”"",
+  "shows.typing: [] → ["textarea “Title”"]",
+  "shows.headings: ["Projects"] → []",
   "plan.events.0011r4k.id: – → "0011r4k"",
   "plan.events.0011r4k.title: – → "New event"",
   "plan.events.0011r4k.category: – → """,
@@ -256,8 +269,9 @@ exports[`what each command does > list-add-event, nothing selected 1`] = `
   "app.selection.panel: null → "events-list"",
   "app.layout.now: "plan" → "setup"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar [events] markers routines text places plan-settings","*[selection]"]",
-  "shows.focus: "nothing" → "input “Title”"",
-  "shows.headings: ["Projects"] → ["New event"]",
+  "shows.focus: "nothing" → "textarea “Title”"",
+  "shows.typing: [] → ["textarea “Title”"]",
+  "shows.headings: ["Projects"] → []",
   "plan.events.0011r4k.id: – → "0011r4k"",
   "plan.events.0011r4k.title: – → "New event"",
   "plan.events.0011r4k.category: – → """,
@@ -308,8 +322,8 @@ exports[`what each command does > list-edit 1`] = `
   "app.selection.panel: null → "events-list"",
   "app.layout.root: ["*routine calendar [events] markers routines text places plan-settings","[selection]"] → ["routine calendar [events] markers routines text places plan-settings","*[selection]"]",
   "app.layout.kept: sum -969239961 → sum 1977724165",
-  "shows.focus: "nothing" → "input “Title”"",
-  "shows.headings: [] → ["Team sync"]",
+  "shows.focus: "nothing" → "textarea “Title”"",
+  "shows.typing: [] → ["textarea “Title”"]",
 ]
 `;
 
@@ -358,12 +372,6 @@ exports[`what each command does > marks-series, nothing selected 1`] = `
 ]
 `;
 
-exports[`what each command does > notify-over-on 1`] = `
-[
-  "device.shed.tellWhenOver: off → gone",
-]
-`;
-
 exports[`what each command does > notion 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Import from Notion”"]",
@@ -383,7 +391,7 @@ exports[`what each command does > open-review 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -468,15 +476,15 @@ exports[`what each command does > pomodoro-done, nothing selected 1`] = `
 ]
 `;
 
-exports[`what each command does > pomodoro-lengths-long 1`] = `
+exports[`what each command does > pomodoro-lengths-short 1`] = `
 [
-  "device.shed.pomodoro.rhythm: – → {"focus":50,"rest":10,"long":20,"every":3}",
+  "device.shed.pomodoro.rhythm: – → {"focus":15,"rest":3,"long":10,"every":4}",
 ]
 `;
 
-exports[`what each command does > pomodoro-lengths-long, nothing selected 1`] = `
+exports[`what each command does > pomodoro-lengths-short, nothing selected 1`] = `
 [
-  "device.shed.pomodoro.rhythm: – → {"focus":50,"rest":10,"long":20,"every":3}",
+  "device.shed.pomodoro.rhythm: – → {"focus":15,"rest":3,"long":10,"every":4}",
 ]
 `;
 
@@ -581,12 +589,31 @@ exports[`what each command does > replan 1`] = `
 ]
 `;
 
-exports[`what each command does > review-areas 1`] = `
+exports[`what each command does > review-by-routine 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.focus: "nothing" → "button “Count each repeating task's hours, and those of what an event makes, in the area they belo”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.focus: "nothing" → "button “To decide”"",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
+]
+`;
+
+exports[`what each command does > review-estimates 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Grant proposal”"",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
+]
+`;
+
+exports[`what each command does > review-fold-decide 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Open it”"",
+  "shows.headings: ["Projects"] → ["To decide","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","Where more time could come from","How it went","Summary","Where my time went"]",
+  "device.shed-review-folded: – → decide",
 ]
 `;
 
@@ -595,16 +622,24 @@ exports[`what each command does > review-give 1`] = `
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “Gym”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
-exports[`what each command does > review-more 1`] = `
+exports[`what each command does > review-holding 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.focus: "nothing" → "button “Tasks that can take their least”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.focus: "nothing" → "button “Short of time before their deadline”"",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
+]
+`;
+
+exports[`what each command does > review-next 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -613,7 +648,16 @@ exports[`what each command does > review-overdue 1`] = `
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “Open the task”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
+]
+`;
+
+exports[`what each command does > review-part-decide 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Fold it: it stays so”"",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -621,7 +665,7 @@ exports[`what each command does > review-range-last-month 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.headings: ["Projects"] → ["Nov 2026","Summary","Behind and overdue","Catch up","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","What holds work up","Where more time could come from","Estimates and pace"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up in the 7 days after","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -629,7 +673,7 @@ exports[`what each command does > review-range-next 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.headings: ["Projects"] → ["Week of Dec 14 – Dec 20","Summary","Behind and overdue","Catch up","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens","What holds work up","Where more time could come from"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up in the 7 days after","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -638,7 +682,7 @@ exports[`what each command does > review-stages 1`] = `
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “Repeating events”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -647,15 +691,7 @@ exports[`what each command does > review-summary 1`] = `
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
   "shows.focus: "nothing" → "button “Show what's behind it”"",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
-]
-`;
-
-exports[`what each command does > review-upkeep 1`] = `
-[
-  "app.layout.now: "plan" → "review"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","When there is time ahead","When the work happens"]",
+  "shows.headings: ["Projects"] → ["To decide","Behind and overdue","Catch up","Inbox (1)","Backlog (1)","What holds work up","Ahead","Coming up next week","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way"]",
 ]
 `;
 
@@ -665,16 +701,15 @@ exports[`what each command does > show-done-off 1`] = `
 ]
 `;
 
-exports[`what each command does > small-window-left 1`] = `
+exports[`what each command does > small-window-clearer 1`] = `
 [
-  "device.shed.smallWindowLeft: off → gone",
+  "device.shed.smallWindowSee: – → 35",
 ]
 `;
 
-exports[`what each command does > stale-after 1`] = `
+exports[`what each command does > small-window-on 1`] = `
 [
-  "shows.dialogs: [] → ["dialog “List a task as going stale after”"]",
-  "shows.focus: "nothing" → "input “15, or never”"",
+  "device.shed.smallWindow: off → gone",
 ]
 `;
 
@@ -698,15 +733,25 @@ exports[`what each command does > tab-move-prev 1`] = `
 ]
 `;
 
-exports[`what each command does > task-animation-none 1`] = `
+exports[`what each command does > task-animation-fig 1`] = `
 [
-  "plan.work.admin.animation: "car" → gone",
-  "versions.count: 2 → 3",
-  "shows.said: ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"] → ["“Admin” has no progress animation any more."]",
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["“Admin” has the fig: it's in its panel. “Show it in Focus” there puts it in the place of t"]",
+  "plan.work.admin.animation: – → "fig"",
 ]
 `;
 
-exports[`what each command does > task-animation-none, nothing selected 1`] = `[]`;
+exports[`what each command does > task-animation-fig, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-animation-man 1`] = `
+[
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["“Admin” has the man in the clock: it's in its panel. “Show it in Focus” there puts it in t"]",
+  "plan.work.admin.animation: – → "man"",
+]
+`;
+
+exports[`what each command does > task-animation-man, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-color 1`] = `
 [
@@ -783,6 +828,17 @@ exports[`what each command does > task-keep-days 1`] = `
 `;
 
 exports[`what each command does > task-keep-days, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-let-go 1`] = `
+[
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["“Grant proposal” is dropped and archived. Undo brings it back."]",
+  "plan.work.proposal.status: – → "dropped"",
+  "plan.work.proposal.archived: – → "2026-12-09"",
+]
+`;
+
+exports[`what each command does > task-let-go, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-move-to 1`] = `
 [
@@ -868,14 +924,6 @@ exports[`what each command does > task-step-times 1`] = `[]`;
 
 exports[`what each command does > task-step-times, nothing selected 1`] = `[]`;
 
-exports[`what each command does > task-waits-pick 1`] = `
-[
-  "shows.said: [] → ["“Grant proposal” waits for nothing."]",
-]
-`;
-
-exports[`what each command does > task-waits-pick, nothing selected 1`] = `[]`;
-
 exports[`what each command does > timer-3 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"taxes","name":"File expenses","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"on","at":1796810821900,"ids":["taxes"]}],"timer":{"style":"open","names":{"taxes":"File expenses"}}}",
@@ -900,16 +948,16 @@ exports[`what each command does > timer-add-6 1`] = `
 ]
 `;
 
-exports[`what each command does > timer-ago-5 1`] = `
+exports[`what each command does > timer-ago-30 1`] = `
 [
   "app.selection.tasks: ["proposal"] → ["super"]",
   "app.selection.block.workId: "proposal" → gone",
   "app.selection.block.date: "2026-12-09" → gone",
   "app.selection.block.start: 660 → gone",
   "app.selection.block.end: 795 → gone",
-  "shows.said: [] → ["Began at 10:00. 0m → 5m: 5m more for Ir al super."]",
+  "shows.said: [] → ["Began at 09:35. 0m → 30m: 30m more for Ir al super."]",
   "app.selection.block: – → null",
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"super","name":"Ir al super","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810401400,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810401400,"ids":["super"]}],"timer":{"style":"open","names":{"super":"Ir al super"}}}",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"super","name":"Ir al super","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796808901400,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796808901400,"ids":["super"]}],"timer":{"style":"open","names":{"super":"Ir al super"}}}",
 ]
 `;
 
@@ -919,27 +967,27 @@ exports[`what each command does > timer-both 1`] = `
 ]
 `;
 
-exports[`what each command does > timer-fix-began 1`] = `
+exports[`what each command does > timer-fix 1`] = `
 [
   "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
 ]
 `;
 
-exports[`what each command does > timer-fix-undo 1`] = `
+exports[`what each command does > timer-fix-on 1`] = `
 [
   "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
 ]
 `;
 
-exports[`what each command does > timer-more-5 1`] = `
+exports[`what each command does > timer-less-15 1`] = `
 [
   "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
 ]
 `;
 
-exports[`what each command does > timer-number-next 1`] = `
+exports[`what each command does > timer-number-day 1`] = `
 [
-  "device.shed.smallWindowLeft: – → off",
+  "device.shed.numberDay: – → on",
 ]
 `;
 
@@ -966,7 +1014,8 @@ exports[`what each command does > today-event 1`] = `
   "app.selection.panel: null → "event"",
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
-  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up","Calculus"]",
+  "shows.typing: [] → ["textarea “Title”"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
 ]
 `;
 

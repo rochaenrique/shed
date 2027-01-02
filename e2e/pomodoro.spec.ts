@@ -91,7 +91,8 @@ test("Pomodoro for this from Today, Selection and the palette, in the layout you
   // Selection: the block picked there
   const block = page.locator('[aria-label="Agenda"] li[data-block]').filter({ has: page.getByRole("button", { name: /^Done:/ }) }).last();
   await block.locator("button:not([data-keylist-aside] button)").first().click();
-  await page.getByRole("group", { name: "The task" }).getByRole("button", { name: "Pomodoro for this" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Pomodoro for this" }).click();
   await expect(view(page).getByRole("timer")).toBeVisible();
   await expect(view(page)).toContainText(/its (next )?block/);
   await command(page, "Pomodoro: stop");

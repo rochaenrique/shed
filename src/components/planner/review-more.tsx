@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment } from "react";
-import { moreShown, type MoreGrid } from "@/logic/insights-more";
+import { Fragment, type ReactNode } from "react";
+import { HABIT_WEEKS, saysTheSame, type MoreGrid, type MoreSection as Of } from "@/logic/insights-more";
 import type { TaskInfo } from "@/logic/task-info";
 import { cn } from "@/lib/utils";
 import { Behind, Dot, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
@@ -10,11 +10,38 @@ import { TaskName } from "./task-name";
 
 /**
  * The rest of Review as insight (logic/insights-more.ts, DESIGN §8.5): each section is its sentences, a grid of
- * squares and tables whose rows open what's behind them.
+ * squares and tables whose rows open what's behind them. Those of Habits also say the last 8 weeks, over Review's own dates.
  */
-export function MoreSections({ s, info, onOpen }: { s: Shown; info: (id: string, name?: string) => TaskInfo; onOpen?: (workId: string) => void }) {
-  return moreShown(s.more, s.today).map((m) => (
-    <Section key={m.part} title={m.title} part={m.part} list={false}>
+export function MoreSection({ m, s, dates, info, onOpen }: { m: Of; s: Shown; /** Review's dates, by name */ dates: string; info: (id: string, name?: string) => TaskInfo; onOpen?: (workId: string) => void }) {
+  const weeks = s.weeks.find((w) => w.part === m.part);
+  const body = (x: Of) => <Says m={x} s={s} info={info} onOpen={onOpen} />;
+  return (
+    <Section title={m.title} part={m.part} list={false}>
+      {!weeks ? (
+        body(m)
+      ) : saysTheSame(weeks, m) ? (
+        <Span title={`${dates}, and the last ${HABIT_WEEKS} weeks: the same`}>{body(m)}</Span>
+      ) : (
+        <>
+          <Span title={`Last ${HABIT_WEEKS} weeks`}>{body(weeks)}</Span>
+          <Span title={dates}>{body(m)}</Span>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** What a section says over one stretch of time, under its name. */
+const Span = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div data-span className="flex flex-col gap-1.5 border-t border-border/60 pt-1.5 first-of-type:border-0 first-of-type:pt-0">
+    <h4 className="border-l-2 border-(--part) pl-1.5 text-xs font-medium">{title}</h4>
+    {children}
+  </div>
+);
+
+function Says({ m, s, info, onOpen }: { m: Of; s: Shown; info: (id: string, name?: string) => TaskInfo; onOpen?: (workId: string) => void }) {
+  return (
+    <>
       {m.missing && <Empty>{m.missing}</Empty>}
       {m.says.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-sm">
@@ -40,8 +67,8 @@ export function MoreSections({ s, info, onOpen }: { s: Shown; info: (id: string,
           ))}
         </Table>
       ))}
-    </Section>
-  ));
+    </>
+  );
 }
 
 /** Squares, the fuller the brighter. Each says its number on hover; the tables have them as text. */

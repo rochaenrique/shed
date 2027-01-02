@@ -28,7 +28,10 @@ export interface ListRow {
   meta?: string;
   /** a colour dot before the title */
   dot?: string;
-  editor: () => ReactNode;
+  /** `close`: for one that is the whole panel (`framed`) */
+  editor: (close: () => void) => ReactNode;
+  /** its editor has a head of its own, with its actions in it (selected-frame.tsx) */
+  framed?: boolean;
   remove?: Mutator;
   /** what it is, for the fields several picked rows are given together (logic/setup-many.ts) */
   many?: RowRef;
@@ -47,6 +50,11 @@ export interface ListSection {
 }
 /** What the planner asks of the list that shows (a palette command); `n` changes on each request. */
 export type ListRequest = { id: string; n: number } | null;
+
+/** The opened row's own editor, told how to close. */
+function Opened({ editor, close }: { editor: ListRow["editor"]; close: () => void }) {
+  return editor(close);
+}
 
 /**
  * A view that is a list of things, searched and edited in one way (Events, Markers & changes, Routine): the
@@ -151,7 +159,7 @@ export function ListerView({
   const focusFields = () => {
     // once it's there (Selection may have to come into sight first): its first field
     const go = (tries: number) => {
-      const field = detailEl()?.querySelector<HTMLElement>("[data-list-fields] :is(input, select, textarea, button)");
+      const field = detailEl()?.querySelector<HTMLElement>("[data-list-fields] [data-first-field]") ?? detailEl()?.querySelector<HTMLElement>("[data-list-fields] :is(input, select, textarea, button)");
       // not yet in a tab that shows: try again
       if (field && !field.closest("[hidden]")) field.focus();
       else if (tries > 0) focusing.current = setTimeout(() => go(tries - 1), 30);
@@ -291,13 +299,14 @@ export function ListerView({
   };
 
   const listId = `${owner}-rows`;
+  const framed = !several && !!opened?.framed;
   const detail = (several || opened) && (
     <InSelection owner={owner}>
       <aside
         data-list-detail={owner}
         data-area={inSelection ? undefined : "Details"}
         aria-label={`${label}: details`}
-        className={cn("flex flex-col gap-2 text-sm", inSelection ? "p-3" : "rounded-lg border border-border/70 p-3 @2xl:sticky @2xl:top-3 @2xl:w-96 @2xl:self-start")}
+        className={cn("flex flex-col gap-2 text-sm", inSelection ? !framed && "p-3" : cn("rounded-lg border border-border/70", framed ? "overflow-clip" : "p-3"), !inSelection && "@2xl:sticky @2xl:top-3 @2xl:w-96 @2xl:self-start")}
         onKeyDown={(e) => {
           // a picker or menu closing with Esc has used it
           if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -306,7 +315,7 @@ export function ListerView({
           close();
         }}
       >
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{several ? `${picked.length} picked` : opened!.title}</h3>
+        {!framed && <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{several ? `${picked.length} picked` : opened!.title}</h3>}
         {several ? (
           <ManyFields key={picked.map((r) => r.key).join()} fields={manyFields(inputs, picked.map((r) => r.many))} n={picked.length} update={update}>
             {together.map((x) => (
@@ -320,7 +329,7 @@ export function ListerView({
               </Button>
             )}
           </ManyFields>
-        ) : opened!.actions && (
+        ) : !framed && opened!.actions && (
           <div className="flex flex-wrap gap-1" data-roving>
             {opened!.actions.map((x) => (
               <Button key={x.label} size="xs" variant="outline" onClick={() => act(x)}>
@@ -331,7 +340,7 @@ export function ListerView({
         )}
         {!several && (
           <div data-list-fields key={opened!.key}>
-            {opened!.editor()}
+            <Opened editor={opened!.editor} close={close} />
           </div>
         )}
       </aside>

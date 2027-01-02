@@ -46,6 +46,14 @@ export interface MoreInsights {
   upkeep: Upkeep;
 }
 
+/** What Habits says, over other dates than Review's: the last 8 weeks (logic/insights-more.ts). */
+export type HabitInsights = Pick<MoreInsights, "load" | "routine" | "habits" | "finished" | "lastMinute" | "weekdays" | "upkeep">;
+export function habitInsights(o: Omit<MoreAsk, "x">): HabitInsights {
+  const v = viewLog(o.log);
+  const areaOf = areaLookup(o.input, true);
+  return { load: loadOf(o, v, areaOf), routine: routineKept(o), habits: habits(o, v, areaOf), finished: finished(o, v, areaOf), lastMinute: lastMinute(o, v), weekdays: weekdayHours(o, v), upkeep: upkeep(o) };
+}
+
 export function moreInsights(o: MoreAsk): MoreInsights {
   const v = viewLog(o.log);
   const areaOf = areaLookup(o.input, true);
@@ -135,7 +143,7 @@ const spanOf = (c: Checkin): Interval | null => {
   return at ? [toMinutes(at), toMinutes(at) + Math.round(c.hours * 60)] : null;
 };
 
-function loadOf({ sched, range, now, input }: MoreAsk, v: LogView, areaOf: (id: string) => Work | undefined): Load {
+function loadOf({ sched, range, now, input }: Omit<MoreAsk, "x">, v: LogView, areaOf: (id: string) => Work | undefined): Load {
   const hours = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   const doneBy = Array<number>(24).fill(0);
   const byDay = daysBetweenInclusive(range.from, range.to) <= 14 ? new Map(dateRange(range.from, range.to).map((d) => [d, Array<number>(24).fill(0)])) : null;
@@ -361,7 +369,7 @@ export interface RoutineKept {
   edited: number;
 }
 
-function routineKept({ input, range, now, versions }: MoreAsk): RoutineKept[] {
+function routineKept({ input, range, now, versions }: Omit<MoreAsk, "x">): RoutineKept[] {
   const from = range.from > input.horizon.start ? range.from : input.horizon.start;
   const to = [range.to, input.horizon.end, addDays(now.date, -1)].sort()[0];
   if (from > to) return [];
@@ -456,7 +464,7 @@ const TIMES = ["before 12:00", "12:00 to 18:00", "18:00 to 21:00", "after 21:00"
 const aheadName = (days: number) => (days <= 2 ? "in the last 2 days before the deadline" : days <= 7 ? "in the week before it" : "more than a week before it");
 const AHEADS = ["in the last 2 days before the deadline", "in the week before it", "more than a week before it"];
 
-function habits({ input, log, range, now }: MoreAsk, v: LogView, areaOf: (id: string) => Work | undefined): Habits {
+function habits({ input, log, range, now }: Omit<MoreAsk, "x">, v: LogView, areaOf: (id: string) => Work | undefined): Habits {
   const plans = plansOf(acceptsOf(log), range.from, range.to < now.date ? range.to : now.date);
   const byId = new Map(input.work.map((w) => [w.id, w]));
   const spans = new Map<string, Interval[]>();
@@ -541,7 +549,7 @@ export interface Finished {
 }
 
 /** Tasks finished in the range with time logged: what they took against the hours they were given. */
-function finished({ input, range }: MoreAsk, v: LogView, areaOf: (id: string) => Work | undefined): Finished[] {
+function finished({ input, range }: Omit<MoreAsk, "x">, v: LogView, areaOf: (id: string) => Work | undefined): Finished[] {
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const out = new Map<string, Finished>();
@@ -614,7 +622,7 @@ export interface LastMinute {
 }
 
 /** Work whose deadline was in the range: how much of it was done right before. */
-function lastMinute({ input, range, now }: MoreAsk, v: LogView): LastMinute | null {
+function lastMinute({ input, range, now }: Omit<MoreAsk, "x">, v: LogView): LastMinute | null {
   const tasks = input.work.flatMap((w) => {
     if (!w.deadline || w.repeat || w.deadline < range.from || w.deadline > range.to || w.deadline >= now.date) return [];
     const mine = v.actuals.filter((a) => a.workId === w.id && a.hours > 0 && a.date <= w.deadline!);
@@ -634,7 +642,7 @@ export interface WeekdayHours {
 }
 
 /** The hours the plan counts on each weekday against those really worked on them, over the days gone by. */
-function weekdayHours({ input, range, now }: MoreAsk, v: LogView): WeekdayHours[] {
+function weekdayHours({ input, range, now }: Omit<MoreAsk, "x">, v: LogView): WeekdayHours[] {
   const worked = workedOn(v);
   const first = [...worked.keys()].sort()[0];
   const from = [range.from, input.horizon.start, first ?? "9999"].sort().at(-1)!;
@@ -667,7 +675,7 @@ export interface Upkeep {
 
 const partOf = (hour: number): DayPart | "night" => (hour < 6 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
 
-function upkeep({ log, range, x, versions }: MoreAsk): Upkeep {
+function upkeep({ log, range, x, versions }: Omit<MoreAsk, "x"> & { x?: Insights }): Upkeep {
   const mine = acceptsOf(log).filter((a) => a.at > 1e12 && localDay(a.at) >= range.from && localDay(a.at) <= range.to);
   const most = <K>(keys: K[]) => {
     const n = new Map<K, number>();
@@ -703,7 +711,7 @@ function upkeep({ log, range, x, versions }: MoreAsk): Upkeep {
     }
     if (stays.length) flow.days = median(stays);
   }
-  return { accepts: mine.length, busiest: day && day[1] > 1 ? { date: day[0], times: day[1] } : null, when: when && mine.length >= 3 ? { part: when[0], times: when[1] } : null, back: sum(x.changed.replans, (r) => r.back), inbox: flow };
+  return { accepts: mine.length, busiest: day && day[1] > 1 ? { date: day[0], times: day[1] } : null, when: when && mine.length >= 3 ? { part: when[0], times: when[1] } : null, back: x ? sum(x.changed.replans, (r) => r.back) : 0, inbox: flow };
 }
 
 /** The weeks a list of days falls in, Monday first, each with its seven days (null: not in the list). */

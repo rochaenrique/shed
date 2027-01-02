@@ -1,4 +1,5 @@
 import { AWAY_AT } from "@/logic/car-steps";
+import { enrol, type PicturePlace } from "../pictures";
 import type { FromGarage, Garage, GarageState, Hand, ToGarage } from "./messages";
 
 /**
@@ -6,9 +7,7 @@ import type { FromGarage, Garage, GarageState, Hand, ToGarage } from "./messages
  * place plays. The worker is made when the first place opens and ended a while after the last one closes, so an app without a garage pays nothing.
  */
 
-/** Who goes first when several places can be seen. */
-export const RANK = { corner: 0, pomodoro: 1, focus: 2, project: 3, large: 4 } as const;
-export type GaragePlace = keyof typeof RANK;
+export type GaragePlace = PicturePlace;
 
 export type PlaceEvents = {
   /** what is going on in this place's garage */
@@ -21,7 +20,7 @@ export type PlaceEvents = {
   played(project: string): void;
   failed(why: string): void;
 };
-type Open = { place: GaragePlace; seen: boolean; project: string | null; /** what was logged hasn't played yet */ waits: boolean; on: PlaceEvents };
+type Open = { project: string | null; on: PlaceEvents };
 
 const LINGER = 60_000;
 const open = new Map<number, Open>();
@@ -81,28 +80,6 @@ function end() {
   document.removeEventListener("visibilitychange", lookAtWindow);
 }
 
-/** Which one plays: the large view, which covers the others; then one with something logged to play; then by rank, and of two alike the last. */
-export function firstOf(places: Iterable<[number, Pick<Open, "place" | "seen" | "project" | "waits">]>): number | null {
-  let best: number | null = null,
-    most = -1;
-  for (const [n, o] of places) {
-    const rank = RANK[o.place] + (o.place === "large" ? 100 : o.waits ? 10 : 0);
-    if (!o.seen || !o.project || rank < most) continue;
-    best = n;
-    most = rank;
-  }
-  return best;
-}
-function choose() {
-  const best = firstOf(open);
-  if (best === playing) return;
-  playing = best;
-  post({ type: "play", place: best, large: best !== null && open.get(best)!.place === "large" });
-}
-
-/** Whether a picture of this project (or day) is in sight somewhere, the one in the corner aside. */
-export const inSight = (project: string) => failed === null && [...open.values()].some((o) => o.place !== "corner" && o.seen && o.project === project);
-
 export type GarageHandle = {
   tell(g: Garage): void;
   /** in the screen's own pixels; nothing at all while it is in a hidden tab */
@@ -122,23 +99,28 @@ export function openGarage(canvas: HTMLCanvasElement, place: GaragePlace, on: Pl
     return { tell() {}, size() {}, see() {}, hand() {}, close() {} };
   }
   begin();
-  const o: Open = { place, seen: false, project: null, waits: false, on };
+  const o: Open = { project: null, on };
   open.set(n, o);
+  const here = enrol(
+    place,
+    (plays) => {
+      if (!plays && playing !== n) return;
+      playing = plays ? n : null;
+      post({ type: "play", place: playing, large: plays && place === "large" });
+    },
+    () => failed !== null,
+  );
   const paper = canvas.transferControlToOffscreen();
   post({ type: "place", place: n, canvas: paper }, [paper]);
   return {
     tell(g) {
       o.project = g.project;
-      o.waits = g.from !== undefined && g.from < (g.done ? AWAY_AT : g.percent);
       post({ type: "tell", place: n, garage: g });
       if (state?.project === g.project) on.state(state);
-      choose();
+      here.set({ project: g.project, waits: g.from !== undefined && g.from < (g.done ? AWAY_AT : g.percent) });
     },
     size: (width, height) => post({ type: "size", place: n, width: Math.round(width), height: Math.round(height) }),
-    see(seen) {
-      o.seen = seen;
-      choose();
-    },
+    see: (seen) => here.set({ seen }),
     hand(h) {
       if (playing === n) post({ type: "hand", hand: h });
     },
@@ -146,7 +128,7 @@ export function openGarage(canvas: HTMLCanvasElement, place: GaragePlace, on: Pl
       open.delete(n);
       post({ type: "close", place: n });
       if (playing === n) playing = null;
-      choose();
+      here.leave();
       if (!open.size && worker) ending = setTimeout(end, LINGER);
     },
   };

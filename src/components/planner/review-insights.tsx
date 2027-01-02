@@ -8,9 +8,10 @@ import type { Insights, TaskHours } from "@/core/insights";
 import { fmtH, fmtLogged } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
-import { reviewMore } from "@/logic/insights-more";
-import type { Named, ReviewFound } from "@/logic/review-find";
-import type { ReviewSection } from "@/logic/review-sections";
+import { moreShown, reviewMore, reviewWeeks } from "@/logic/insights-more";
+import { insightRows, type Named, type ReviewFound } from "@/logic/review-find";
+import { openPartOf } from "@/logic/review-parts";
+import { isSection, type ReviewSection } from "@/logic/review-sections";
 import { reviewStale } from "@/logic/stale";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { Lit } from "./lit";
@@ -53,7 +54,7 @@ export function Part({ part, list, whole = false, className, children }: { part:
   const only = by === "rows" && !whole;
   return (
     // the first match is one by name; globals.css hides what is no row of a section that shows only some
-    <section className={cn("flex flex-col gap-1.5 rounded-sm", className)} tabIndex={-1} data-review-section data-keylist={list ? true : undefined} data-catchup={part} data-found={by && !only ? (by === "words" ? "" : "ahead") : undefined} data-only-found={only || undefined}>
+    <section className={cn("mb-2 flex flex-col gap-1.5 rounded-sm border bg-card p-3 focus-within:border-(--part)", className)} tabIndex={-1} data-review-section data-keylist={list ? true : undefined} data-catchup={part} data-found={by && !only ? (by === "words" ? "" : "ahead") : undefined} data-only-found={only || undefined}>
       <OnlyFound value={only}>{children}</OnlyFound>
     </section>
   );
@@ -81,7 +82,11 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
   const [seen, setSeen] = useState(live);
   if (!asleep && (Object.keys(live) as (keyof InsightsOf)[]).some((k) => live[k] !== seen[k])) setSeen(live);
   const x = useMemo(() => reviewInsights(seen), [seen]);
-  const more = useMemo(() => reviewMore(seen, x), [seen, x]);
+  const more = useMemo(() => moreShown(reviewMore(seen, x), seen.today), [seen, x]);
+  // the same whatever dates are picked
+  const { inputs, sched, log, tree, minute } = seen;
+  const day = seen.today;
+  const weeks = useMemo(() => reviewWeeks({ inputs, sched, log, tree, today: day, minute }), [inputs, sched, log, tree, day, minute]);
   const stale = useMemo(() => reviewStale(seen), [seen]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
@@ -93,11 +98,20 @@ export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
   /** from the summary: opens a row and goes to it */
   const go = (key: string) => {
     setOpen((o) => new Set(o).add(key));
-    const row = document.querySelector<HTMLElement>(`[data-testid="review-view"] [data-insight="${CSS.escape(key)}"]`);
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "center" });
+    const at = () => document.querySelector<HTMLElement>(`[data-testid="review-view"] [data-insight="${CSS.escape(key)}"]`);
+    const take = () => {
+      const row = at();
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "center" });
+    };
+    if (at()) return take();
+    // in a part that is folded
+    const section = Object.entries(insightRows({ x, more, weeks, today: seen.today })).find(([, rows]) => rows.some((r) => r.id === key))?.[0] ?? key.split(":")[0];
+    if (!isSection(section)) return;
+    openPartOf(section);
+    requestAnimationFrame(take);
   };
-  return { x, more, stale, today: seen.today, together: seen.together, open, toggle, go };
+  return { x, more, weeks, stale, today: seen.today, together: seen.together, open, toggle, go };
 }
 export type Shown = ReturnType<typeof useInsights>;
 
@@ -150,20 +164,23 @@ export const Dot = ({ color }: { color: string }) => <span aria-hidden className
 /** A table whose rows the moving keys go through. */
 export function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
   return (
-    <table className="w-full border-collapse text-sm" aria-label={label}>
-      <thead>
-        <tr className="text-[11px] text-muted-foreground">
-          {head.map((h, i) => (
-            <th key={h} scope="col" className={cn("pb-0.5 font-normal", i ? "pl-3 text-right whitespace-nowrap" : "w-full text-left")}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody data-keylist data-insights>
-        {children}
-      </tbody>
-    </table>
+    // in a narrow panel a table with many columns scrolls by itself, not the whole view
+    <div className="@max-md:overflow-x-auto @max-md:overflow-y-hidden">
+      <table className="w-full border-collapse text-sm" aria-label={label}>
+        <thead>
+          <tr className="text-[11px] text-muted-foreground">
+            {head.map((h, i) => (
+              <th key={h} scope="col" className={cn("pb-0.5 font-normal", i ? "pl-3 text-right whitespace-nowrap" : "w-full text-left")}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody data-keylist data-insights>
+          {children}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -242,27 +259,36 @@ const Tasks = ({ tasks, look, dates = true }: { tasks: TaskHours[]; look: Look; 
     </Task>
   ));
 
-export function InsightSections({ look, ...s }: Shown & { look: Look }) {
+/** The sections the numbers of insights.ts are in, each by its id (review-view.tsx puts them in their parts). */
+export function insightSections({ look, ...s }: Shown & { look: Look }) {
   const { x, today, together } = s;
-  return (
-    <>
+  return {
+    where: (
       <Section title="Where my time went" part="where" list={false}>
         <Where x={x} s={s} look={look} together={together} />
       </Section>
+    ),
+    kept: (
       <Section title="How much of the plan was kept" part="kept" list={false}>
         <Kept x={x} s={s} look={look} />
       </Section>
+    ),
+    stages: (
       <Section title="Where the hours ahead go" part="stages" list={false}>
         <Stages x={x} s={s} look={look} today={today} />
       </Section>
+    ),
+    free: (
       <Section title="Room before deadlines" part="free" list={false}>
         <Room x={x} s={s} look={look} today={today} />
       </Section>
+    ),
+    off: (
       <Section title="What if I take it off?" part="off" list={false}>
         <TimeOffs x={x} s={s} look={look} />
       </Section>
-    </>
-  );
+    ),
+  };
 }
 
 function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; together: boolean }) {

@@ -51,7 +51,7 @@ export function fieldProblem(field: TaskField, w: Work, work: Work[]): string | 
   if (field === "waitPart") return w.after?.length ? null : `“${w.name}” waits for nothing.`;
   if (field !== "length") return null;
   if (hasChildren(work, w.id)) return `“${w.name}” gets its time from its parts.`;
-  if (w.demand.kind === "derived" || w.demand.kind === "share" || w.demand.kind === "fill") return `“${w.name}” has no single length: change its time in More settings.`;
+  if (w.demand.kind === "derived" || w.demand.kind === "share" || w.demand.kind === "fill") return `“${w.name}” has no single length: change its time in its details.`;
   return null;
 }
 

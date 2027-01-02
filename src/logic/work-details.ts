@@ -2,7 +2,7 @@ import type { LogEntry } from "@/core/log";
 import type { Lock, PlanInput, Work } from "@/core/schema";
 import { fixedBlocks, loggedOn } from "./task-facts";
 
-/** What a task's details (More settings, WorkDetails) show and change: its repeat, the rules of its sessions, and where it is held in place. */
+/** What a task's details (the Selection view: task-fields.tsx) show and change: its repeat, the rules of its sessions, and where it is held in place. */
 
 // ───────────────────────── its repeat and its parts ─────────────────────────
 

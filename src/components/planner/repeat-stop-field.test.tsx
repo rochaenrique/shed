@@ -60,18 +60,26 @@ describe("Stops, in a repeating task's settings", () => {
   });
 });
 
+/** From the panel's ⋯. */
+function fromMenu(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByText(name));
+}
+
 describe("on an occurrence", () => {
   const editor = (id: string) => render(<Harness from={plan()}>{(p, update) => <TaskEditor workId={id} inputs={p} sched={null} log={[]} update={update} record={() => {}} onClose={() => {}} />}</Harness>);
   it("the last one keeps it; this and later doesn't", () => {
     editor(`t@${day(4)}`);
-    act(() => void fireEvent.click(screen.getByText("Make it the last one")));
+    fromMenu("Make it the last one");
     expect(deadline()).toBe(addDays(day(4), 6));
-    act(() => void fireEvent.click(screen.getByText("Remove this and later")));
+    fromMenu("Remove this and later");
     expect(deadline()).toBe(addDays(day(3), 6));
   });
 
   it("a task that doesn't repeat has neither", () => {
     render(<Harness from={plan({ repeat: undefined })}>{(p, update) => <TaskEditor workId="t" inputs={p} sched={null} log={[]} update={update} record={() => {}} onClose={() => {}} />}</Harness>);
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "More actions" })));
+    expect(screen.getByRole("button", { name: /^Delete/ })).toBeTruthy();
     expect(screen.queryByText("Make it the last one")).toBeNull();
   });
 

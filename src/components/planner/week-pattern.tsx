@@ -477,7 +477,7 @@ export function WeekPattern({
 
 export function DayChips({ value, onChange }: { value: number[]; onChange: (v: number[]) => void }) {
   return (
-    <div className="flex gap-0.5" role="group" aria-label="Days">
+    <div className="flex flex-wrap gap-0.5" role="group" aria-label="Days">
       {WEEKDAY_SHORT.map((n, i) => (
         <button
           key={n}

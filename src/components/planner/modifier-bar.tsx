@@ -3,7 +3,7 @@
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import type { PlanInput } from "@/core/schema";
-import { mixLabel } from "./work-panel";
+import { mixLabel } from "./task-fields";
 import { DurationField, InfoTip, NumField } from "./fields";
 import { Lit } from "./lit";
 import { Setting, useAnyShown } from "./setting";

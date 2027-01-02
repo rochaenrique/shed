@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { allProjectLinks, examIn } from "@/core/project-link";
 import { PlanInputSchema, type PlanInput } from "@/core/schema";
-import { MarkerEditor } from "./markers-section";
+import { MarkerPanel } from "./event-panel";
 import { ProjectLinksLines } from "./project-links";
 import { projectRows, type PaletteCtx } from "@/logic/palette-rows";
 
@@ -37,7 +37,7 @@ describe("a project's events, markers and reminders", () => {
       const [plan0, set] = useState(plan());
       return (
         <>
-          <MarkerEditor m={plan0.markers[0]} inputs={plan0} update={(fn) => set((p) => { const d = structuredClone(p); return fn(d) ?? d; })} />
+          <MarkerPanel m={plan0.markers[0]} inputs={plan0} update={(fn) => set((p) => { const d = structuredClone(p); return fn(d) ?? d; })} />
           <output data-testid="m">{JSON.stringify(plan0.markers)}</output>
         </>
       );

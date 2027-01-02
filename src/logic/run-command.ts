@@ -24,6 +24,7 @@ import { setDatesShape } from "./calendar-shape";
 import { JUMP_SIDEBAR, takeCommandTarget } from "./commands";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTabBy, shown, split, type ViewId } from "./dock";
 import { toggleFoldAll } from "./fold";
+import { ANIMATIONS, chooseForDays, EACH_DAY, type DayChoice } from "./drawings";
 import { nowFor, PLACES, runGarage, showPictureOf } from "./garage-view";
 import { uid } from "./ids";
 import { listenForKeys } from "./keys-view";
@@ -52,7 +53,8 @@ import { runExamCommand } from "./exam-work";
 import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, remindExamWork, SEE, numberDay, numberLeft, smallWindow, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
-import { REVIEW_SECTIONS, type ReviewSection } from "./review-sections";
+import { foldPart } from "./review-parts";
+import { REVIEW_PARTS, REVIEW_SECTIONS, type ReviewPartId, type ReviewSection } from "./review-sections";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
 
 /**
@@ -63,7 +65,7 @@ import { showing, showMode, showPomodoro, shows, showView } from "./views";
  */
 
 /** The parts of Review a command or the status bar opens it at. */
-export type ReviewPart = "behind" | ReviewSection;
+export type ReviewPart = "behind" | ReviewSection | `part-${ReviewPartId}`;
 /** What can be asked of the list of what events may give (review-gives.tsx), on the row last used in it. */
 export type GiveAsk = "configure" | "never" | "shorter" | "skip" | "up" | "down" | "category";
 /** The views with dates to go through, and what one is asked for. */
@@ -297,6 +299,7 @@ const settings: Record<string, Run> = {
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([place, { shows: s }]) => [`animation-${place}-on`, `animation-${place}-off`].map((id) => [id, () => s.set(id.endsWith("-on"))]))),
   ...each(["animation-moves-log", "animation-moves-live"], (_, id) => setMoves(id === "animation-moves-log")),
   ...each(["animation-corner-on", "animation-corner-off"], (_, id) => progressInCorner.set(id === "animation-corner-on")),
+  ...each([EACH_DAY, ...ANIMATIONS.map((a) => a.id)].map((x) => `animation-day-${x}`), (_, id) => chooseForDays(id.slice("animation-day-".length) as DayChoice)),
   "animation-show-day": () => pickProject(null),
   "animation-show-project"(r) {
     const given = takeCommandTarget();
@@ -361,9 +364,15 @@ const review: Record<string, Run> = {
     screen.openReview("summary");
     screen.copyReview();
   },
+  ...each(REVIEW_PARTS.map((p) => `review-part-${p.id}`), ({ screen }, id) => screen.openReview(rest(id, "review-"))),
+  ...each(REVIEW_PARTS.map((p) => `review-fold-${p.id}`), ({ screen }, id) => {
+    const part: ReviewPartId = rest(id, "review-fold-");
+    foldPart(part);
+    screen.openReview(`part-${part}`);
+  }),
   "review-empty"() {
     showView("review");
-    showEmptySections(!emptySections());
+    showEmptySections(emptySections().size < REVIEW_PARTS.length);
   },
   "review-together"() {
     showView("review");

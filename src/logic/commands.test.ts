@@ -8,7 +8,7 @@ describe("commands for what buttons do", () => {
     const by = (id: string) => COMMANDS.find((c) => c.id === id);
     expect(by("show-done-on")?.title).toBe("Show done: on");
     expect(by("show-done-off")?.title).toBe("Show done: off");
-    expect(by("task-details")?.title).toMatch(/More settings unfolded/);
+    expect(by("task-details")?.title).toMatch(/details/);
     expect(by("task-details")?.arg).toBe("details");
   });
 

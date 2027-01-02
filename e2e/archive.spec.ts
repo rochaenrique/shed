@@ -32,7 +32,7 @@ test("a finished task leaves the views after 30 days, and Restore brings it back
   await open(page);
   const task = page.locator("[data-panel] [data-task]").filter({ hasText: "Physics" });
   await task.first().locator("button:not([data-keylist-aside] button)").first().click();
-  await page.getByRole("group", { name: "The task" }).getByRole("button", { name: /^Finish the task/ }).click();
+  await page.getByRole("button", { name: /^Finish the task/ }).click();
   await settled(page);
   // 31 days on
   await page.clock.setSystemTime(new Date("2027-01-07T10:05:00"));

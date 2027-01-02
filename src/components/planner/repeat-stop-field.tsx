@@ -41,6 +41,7 @@ export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; u
       {!byDay && <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">Stops</span>
         <NativeSelect
+          className="max-w-full"
           aria-label="Stops repeating"
           value={shown}
           onChange={choose}
@@ -85,6 +86,7 @@ export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; u
         )}
         {(shown === "one" || shown === "after") && (
           <NativeSelect
+            className="max-w-full"
             aria-label={shown === "one" ? "The last one" : "After the one on"}
             value={shown === "one" ? (now?.last ?? "") : from}
             onChange={(v) => {

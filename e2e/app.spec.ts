@@ -129,7 +129,7 @@ test("single-letter keys work when no text box has focus (D: done, Delete)", asy
   await name.blur();
   await page.keyboard.press("d");
   // done: the panel offers to reopen it
-  await expect(page.getByRole("button", { name: /Reopen/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reopen the task" })).toBeVisible();
   // Delete: a task with no parts goes at once, and Ctrl+Z brings it back
   await page.keyboard.press("Delete");
   await expect(page.locator("[data-task-name]")).toHaveCount(0);

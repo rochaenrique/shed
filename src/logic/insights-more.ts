@@ -1,6 +1,6 @@
-import { formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
+import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { byWeeks, DAY_PARTS, HABIT_DAYS, HABIT_KINDS, moreInsights, type HabitKind, type MoreInsights, type MoreTime, type RoutineKept } from "@/core/insights-more";
+import { byWeeks, DAY_PARTS, HABIT_DAYS, HABIT_KINDS, habitInsights, moreInsights, type HabitInsights, type HabitKind, type MoreInsights, type MoreTime, type RoutineKept } from "@/core/insights-more";
 import { percent, type Insights } from "@/core/insights";
 import { fmtH } from "@/core/schedule";
 import { dayText, daysText, type InsightsOf } from "./insights";
@@ -40,7 +40,26 @@ export const MORE_PARTS = ["ahead", "load", "holding", "more", "routine", "habit
 export type MorePart = (typeof MORE_PARTS)[number];
 
 export const reviewMore = (o: InsightsOf, x: Insights): MoreInsights =>
-  moreInsights({ input: o.inputs, sched: o.sched, log: o.log, range: o.range, now: { date: o.today, minute: o.minute }, x, versions: o.tree && ancestry(o.tree, o.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs })) });
+  moreInsights({ input: o.inputs, sched: o.sched, log: o.log, range: o.range, now: { date: o.today, minute: o.minute }, x, versions: versionsOf(o.tree) });
+
+const versionsOf = (tree: InsightsOf["tree"]) => tree && ancestry(tree, tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs }));
+
+/** Habits are also said over the last 8 weeks, whatever dates Review covers (user, 1 Jan 2027). */
+export const HABIT_WEEKS = 8;
+export const reviewWeeks = (o: Pick<InsightsOf, "inputs" | "sched" | "log" | "tree" | "today" | "minute">): MoreSection[] =>
+  weeksShown(habitInsights({ input: o.inputs, sched: o.sched, log: o.log, range: { from: addDays(o.today, 1 - 7 * HABIT_WEEKS), to: o.today }, now: { date: o.today, minute: o.minute }, versions: versionsOf(o.tree) }));
+/** Those with something to say. Their rows and tables have names of their own, beside those of Review's dates. */
+export const weeksShown = (h: HabitInsights): MoreSection[] =>
+  // (when each project ends at the pace of late is the same whatever the dates)
+  [loadSection(h), routineSection(h), habitsSection(h), estimatesSection({ ...h, forecasts: [] }), upkeepSection(h)]
+    .filter((m) => !saysNothing(m))
+    .map((m) => ({ ...m, grids: m.grids.map((g) => ({ ...g, label: `${g.label}, last ${HABIT_WEEKS} weeks` })), tables: m.tables.map((t) => ({ ...t, label: `${t.label}, last ${HABIT_WEEKS} weeks`, rows: t.rows.map((r) => ({ ...r, id: `weeks:${r.id}` })) })) }));
+export const saysNothing = (m: MoreSection) => !!m.missing && !m.says.length && !m.grids.length && !m.tables.length;
+/** The 8 weeks come to the same as Review's dates: a plan that began in them. */
+export const saysTheSame = (a: MoreSection, b: MoreSection) => {
+  const all = (m: MoreSection) => JSON.stringify([m.says, m.tables.filter((t) => !t.rows[0].id.includes("more:forecast:")).map((t) => t.rows.map((r) => [r.name, r.cells]))]);
+  return all(a) === all(b);
+};
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const has = (h: number) => h >= 0.01;
@@ -74,7 +93,7 @@ function aheadSection(m: MoreInsights): MoreSection {
   return out;
 }
 
-function loadSection(m: MoreInsights): MoreSection {
+function loadSection(m: Pick<MoreInsights, "load">): MoreSection {
   const out: MoreSection = { part: "load", title: "When the work happens", says: [], grids: [], tables: [] };
   const l = m.load;
   const busy = l.days.filter((d) => has(d.done + d.planned));
@@ -132,7 +151,7 @@ function moreSection(m: MoreInsights): MoreSection {
   return { part: "more", title: "Where more time could come from", says: rows.length ? ["Each on its own, the most first. Nothing changes in your plan."] : [], ...(!rows.length && { missing: "Nothing found: no event, buffer or estimate has hours to give." }), grids: [], tables: table("Where more time could come from", ["From", "Hours"], rows) };
 }
 
-function routineSection(m: MoreInsights): MoreSection {
+function routineSection(m: Pick<MoreInsights, "routine">): MoreSection {
   const rows = m.routine.filter((r) => r.asSet < r.due || r.edited).map((r): MoreRow => {
     const list = ([["moved", r.moved], ["shorter", r.shorter], ["longer", r.longer], ["didn't happen", r.cancelled], ["worked during", r.during]] as [string, ISODate[]][]).filter(([, ds]) => ds.length);
     return { id: `more:routine:${r.eventId}`, name: r.title, below: hint(r), cells: [`${r.asSet} of ${r.due}`, percent(r.asSet, r.due)], behind: [...list.map(([k, ds]) => ({ key: k, name: `${k[0].toUpperCase()}${k.slice(1)}`, text: `${many(ds.length, "time")} · ${daysText(ds)}` })), ...(r.edited ? [{ key: "edited", name: "Changed in the routine", text: many(r.edited, "time") }] : [])] };
@@ -162,7 +181,7 @@ const HABIT_NAMES: Record<HabitKind, string> = { project: "By project", length: 
 const blocksOf = (kind: HabitKind, name: string) =>
   kind === "project" ? `${name}: blocks` : kind === "length" ? `Blocks of ${name}` : kind === "time" ? `Blocks ${/^\d/.test(name) ? `from ${name}` : name}` : kind === "weekday" ? `Blocks on ${name}` : `Blocks ${name}`;
 
-function habitsSection(m: MoreInsights): MoreSection {
+function habitsSection(m: Pick<MoreInsights, "habits">): MoreSection {
   const h = m.habits;
   const out: MoreSection = { part: "habits", title: "What gets done, and what gets skipped", says: [], grids: [], tables: [] };
   if (!h.enough) return { ...out, missing: `Not enough to say yet: ${many(h.blocks, "planned block")} on ${many(h.days, "day")} with an accepted plan in these dates. It takes about three weeks (${HABIT_DAYS} days): “Last 4 weeks”, above, or the whole plan.` };
@@ -188,7 +207,7 @@ function habitsSection(m: MoreInsights): MoreSection {
   return out;
 }
 
-function estimatesSection(m: MoreInsights): MoreSection {
+function estimatesSection(m: Pick<MoreInsights, "finished" | "forecasts" | "lastMinute" | "weekdays">): MoreSection {
   const out: MoreSection = { part: "estimates", title: "Estimates and pace", says: [], grids: [], tables: [] };
   const ratio = (logged: number, estimate: number) => `${one(logged / estimate)}×`;
   out.tables = [
@@ -219,7 +238,7 @@ function estimatesSection(m: MoreInsights): MoreSection {
   return out;
 }
 
-function upkeepSection(m: MoreInsights): MoreSection {
+function upkeepSection(m: Pick<MoreInsights, "upkeep">): MoreSection {
   const u = m.upkeep;
   const says = [
     u.accepts && `The plan was accepted ${many(u.accepts, "time")}${u.when ? `, mostly in the ${u.when.part} (${u.when.times})` : ""}${u.busiest ? `; the most on ${dayText(u.busiest.date)}, ${u.busiest.times} times` : ""}.`,

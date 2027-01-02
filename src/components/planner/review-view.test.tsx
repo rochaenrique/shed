@@ -29,7 +29,7 @@ function Harness() {
   const [range, setRange] = useState(() => presetRange("this-week", "2026-12-09", HORIZON));
   return <ReviewView inputs={plan()} sched={null} log={log} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={range} onRange={setRange} />;
 }
-const title = () => screen.getByRole("heading", { level: 2 }).textContent;
+const title = () => screen.getByTestId("review-dates").textContent;
 const preset = (name: string) => within(screen.getByRole("group", { name: "Dates to review" })).getByRole("button", { name });
 
 beforeEach(() => {
@@ -122,15 +122,15 @@ describe("Find in Review", () => {
     const at = () => document.querySelector("[data-find-current]")?.textContent;
     await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 3"));
     expect(screen.queryByText("Water plants")).toBeNull();
-    // the first is among what holds work up, its row opened; then the inbox and the backlog
+    // the first is in the inbox; then the backlog, and what holds work up, its row opened
     expect(at()).toContain("Call the bank");
     const inHolding = () => !!document.querySelector("[data-find-current]")?.closest('[data-catchup="holding"]');
-    expect(inHolding()).toBe(true);
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect([at()?.includes("Call the bank"), inHolding()]).toEqual([true, false]);
+    expect(inHolding()).toBe(false);
     fireEvent.keyDown(box, { key: "Enter" });
     expect(at()).toContain("Call grandma");
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(at()).toContain("Call the bank");
+    expect([at()?.includes("Call the bank"), inHolding()]).toEqual([true, true]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect([at()?.includes("Call the bank"), inHolding()]).toEqual([true, false]);
   });
 });

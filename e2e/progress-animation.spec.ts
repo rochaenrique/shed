@@ -18,6 +18,11 @@ async function open(page: Page) {
 }
 /** Drawn by its worker; a machine with no graphics (CI) may have no WebGL 2, and then it says so. */
 const drawn = (page: Page, place: string) => (process.env.CI ? page.locator('[data-testid="garage"][data-drawn], [data-testid="garage-failed"]').first() : page.locator(`[data-testid="garage"][data-place="${place}"][data-drawn]`));
+/** A project's picture, in its panel. */
+async function pick(page: Page, name: string) {
+  await page.getByRole("button", { name: /^Picture:/ }).click();
+  await page.getByRole("radiogroup", { name: "Progress animation" }).getByRole("radio", { name, exact: true }).click();
+}
 test("a project gets a car, which shows in its panel and behind Focus, large, and off", async ({ page }) => {
   test.slow();
   const errors: string[] = [];
@@ -29,7 +34,7 @@ test("a project gets a car, which shows in its panel and behind Focus, large, an
   await page.keyboard.press("Control+k");
   await page.getByLabel("Search tasks").fill(">project of Audit");
   await page.getByText("Open the task's project: Audit").click({ timeout: 10_000 });
-  await page.getByRole("radiogroup", { name: "Progress animation" }).getByRole("radio", { name: "Car" }).click();
+  await pick(page, "Car");
   await expect(drawn(page, "project")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   // the day's list has none: it is behind Focus
@@ -133,4 +138,32 @@ test("what is logged plays in the corner when no picture is in sight, and goes b
   await log();
   await page.waitForTimeout(500);
   await expect(corner).toHaveCount(0);
+});
+
+test("a project can have any of the drawings, and the day one of its own", async ({ page }) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Search tasks").fill(">project of Audit");
+  await page.getByText("Open the task's project: Audit").click({ timeout: 10_000 });
+  for (const [name, id] of [["Man in the clock", "man"], ["Moon over the lake", "moon"], ["Sundial", "sundial"], ["Samaúma", "samauma"], ["Fig", "fig"]]) {
+    await pick(page, name);
+    await expect(page.locator(`[data-testid="drawing"][data-drawing="${id}"][data-drawn]`)).toBeVisible({ timeout: 30_000 });
+  }
+  await page.getByRole("button", { name: "Open it large" }).click();
+  const large = page.getByTestId("drawing-large");
+  await expect(large.locator("[data-drawn]")).toBeVisible({ timeout: 30_000 });
+  await expect(large).toContainText("47%");
+  await page.keyboard.press("Escape");
+  await expect(large).toHaveCount(0);
+
+  // the day's own, by a command
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("shed:menu", { detail: "animation-day-moon" })));
+  await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
+  await page.getByRole("tab", { name: "Focus" }).click();
+  await expect(page.locator('[data-testid="drawing"][data-place="focus"][data-drawing="moon"][data-drawn]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("today-view").getByTestId("progress-animation")).toContainText("Today· 0%");
+  expect(errors).toEqual([]);
 });

@@ -22,13 +22,15 @@ import { toggleFold } from "./fold";
 import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-split";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
+import { ANIMATIONS, animationNamed, EACH_DAY, knownAnimation, randomAnimation } from "./drawings";
 import { animationOf, canAnimate, setAnimation } from "./progress-animation";
 import { addPaceTime, paceOf } from "./pace";
 import { confirmDelete } from "./questions";
 import type { Running } from "./run-command";
 import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection";
 import { addProject, addTaskBelow, nestTasks, removeTasks, stepTasks, unnestTasks } from "./task-edits";
-import { setMoreSettings } from "./task-panel";
+import { setProgress, setProgressBlocked } from "./selected-view";
+import { setSettingsAsked } from "./task-panel";
 import { showDoneIn } from "./tree";
 import { letGo, letGoText } from "./stale";
 import { shows } from "./views";
@@ -117,8 +119,8 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
   "task-rename": ({ screen, t }) => screen.rename(t),
   "task-open": ({ screen, t }) => screen.edit(t),
   "task-details"({ screen, t }) {
-    // the panel with More settings unfolded (the Plan tab's old sliders button)
-    setMoreSettings(true);
+    // the panel, with the keys on its settings
+    setSettingsAsked(true);
     screen.edit(t);
   },
   "task-find": ({ screen, t }) => screen.reveal(t),
@@ -158,7 +160,15 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
   },
   async "task-step-mark"(on) {
     const s = stepsNow(on.inputs.work, on.log, on.t);
-    if (!s) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
+    // nothing to mark it with yet: how much of it, as pulling the ring in its panel does
+    if (!s) {
+      const part = (x: string) => (/^\d+([.,]\d+)?\s*%?$/.test(x.trim()) ? parseFloat(x.replace(",", ".")) / 100 : NaN);
+      const no = setProgressBlocked(on, on.t);
+      if (no) return on.blockTime.say?.(no);
+      const v = await on.ask({ title: `How far is ${on.w.name}?`, hint: "In percent. It gets a bar, which you can also pull in its panel.", fields: [{ label: "Percent done", value: "", placeholder: "40" }], check: ([x]) => (part(x) >= 0 && part(x) <= 1 ? null : "A percentage, 0 to 100."), ok: "Mark it" });
+      if (v) setProgress(on, on.t, part(v[0]), on.today);
+      return;
+    }
     const v = await on.ask({
       title: `How far is ${on.w.name}?`,
       hint: s.items.map(stepSays).join(" · "),
@@ -220,7 +230,6 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
   "task-waits-pick"({ screen, t, w, blockTime }) {
     if (!w.after?.length) return blockTime.say?.(`“${w.name}” waits for nothing.`);
     pickWaits(t, { current: w.after[0], ids: [...w.after], anchor: w.after[0] });
-    setMoreSettings(true);
     screen.edit(t);
     screen.focusWaits();
   },
@@ -320,8 +329,7 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     update(letGo(many, today));
     blockTime.say?.(many.length > 1 ? `${many.length} tasks are dropped and archived (parts leave with their project). Undo brings them back.` : letGoText(w.name, inputs.work.some((x) => x.id === w.id && x.parent)));
   },
-  "task-animation-car": animate,
-  "task-animation-none": animate,
+  ...Object.fromEntries(["none", EACH_DAY, ...ANIMATIONS.map((a) => a.id)].map((x) => [`task-animation-${x}`, animate])),
   "task-delete": (on) => void remove(on),
   "task-move-up": move,
   "task-move-down": move,
@@ -356,7 +364,6 @@ function repeatStop(id: string, r: Running & { inputs: PlanInput }, given: strin
   if (id === "task-repeat-stop") {
     const target = s?.template.id ?? given ?? selectionTarget(r);
     if (!target) return;
-    setMoreSettings(true);
     screen.edit(target);
     screen.editRepeatStop();
   } else if (s) {
@@ -410,10 +417,11 @@ async function setField({ inputs, many, w, today, update, ask }: On, field: Task
 function animate({ inputs, t, w, update, blockTime }: On, id: string) {
   const p = projectOf(inputs.work, t);
   if (!p || !canAnimate(inputs.work, p)) return blockTime.say?.(`“${w.name}” is in no project: only a project has a progress animation.`);
-  const to = id === "task-animation-car" ? ("car" as const) : null;
-  if (animationOf(p) === to) return blockTime.say?.(to ? `“${p.name}” has the car already.` : `“${p.name}” has no progress animation.`);
+  const had = animationOf(p);
+  const to = id === "task-animation-random" ? randomAnimation(had, Math.random()) : knownAnimation(id.slice("task-animation-".length));
+  if (had === to) return blockTime.say?.(to ? `“${p.name}” has ${animationNamed(to).the} already.` : `“${p.name}” has no progress animation.`);
   update((d) => d.work.forEach((x) => x.id === p.id && setAnimation(x, to)));
-  blockTime.say?.(to ? `“${p.name}” has the car: it's in its panel. “Show it in Focus” there puts it in the place of the day's.` : `“${p.name}” has no progress animation any more.`);
+  blockTime.say?.(to ? `“${p.name}” has ${animationNamed(to).the}: it's in its panel. “Show it in Focus” there puts it in the place of the day's.` : `“${p.name}” has no progress animation any more.`);
 }
 
 async function remove({ inputs, many, w, update, editing, screen }: On) {

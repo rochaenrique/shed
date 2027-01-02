@@ -174,9 +174,9 @@ Five layouts of that page, with the same content, to compare one by one or side 
 
 ## Questions
 
-1. The selected view: which of the six looks? (recommended: 6, The mix)
+1. Decided (2 Jan 2027): 6, The mix. Pulling the ring sets the progress when a task has no checklist, and only shows it when it has one. A button that can't be used stays, greyed, with a word saying why.
 2. Decided: yes. **Done** is the block when one is picked and the whole task when not, with the word under it saying which; *Finish the task* is always at Status.
-3. Review: which of the five layouts? (recommended: 3, Stack)
+3. Decided (2 Jan 2027): 2, Bar, with a colour for each part.
 4. Decided: both. Habits show the last 8 weeks and the chosen dates.
-5. On a Timeline day, under the list in Today, there is a box that says "Now … / Next …", and a thin bar of the whole day. Should they stay? (recommended: no. The list above says the same. What you'd lose: the bar is the only place to drag the end of a block with the whole day in sight. The Week keeps its own)
+5. Decided (2 Jan 2027): the box with "Now … / Next …" and the day's bar goes.
 6. Decided, the order: the selected view, then Review, then Today.

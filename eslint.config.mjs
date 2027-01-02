@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
   },
   // components → logic → core, one way (docs/app-layer-plan.md)
   { files: ["src/**/*.{ts,tsx,mts}"], plugins: { shed }, rules: { "shed/layers": "error" } },
+  // the drawings are written tight, one picture to a line: an `&&` that draws is no mistake there
+  { files: ["src/lib/drawings/scenes/*.js"], rules: { "@typescript-eslint/no-unused-expressions": "off" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

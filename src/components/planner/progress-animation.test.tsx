@@ -6,9 +6,12 @@ import { entry, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import type { Garage, GarageState, Hand } from "@/lib/garage/messages";
+import type { DrawingEvents, DrawingHandle, DrawingTold } from "@/lib/drawings/client";
+import type { Touch } from "@/lib/drawings/scene";
 import type { PlaceEvents } from "@/lib/garage/client";
 import { CAR_AWAY } from "@/logic/car-steps";
 import { carLook } from "@/logic/car-look";
+import { chooseForDays, dayChoice } from "@/logic/drawings";
 import { closeGarageView, cornerDone, cornerNow, garageView } from "@/logic/garage-view";
 import { noteLogged } from "@/logic/logged-here";
 import { pickedProject, pickProject, playsFrom, setMoves, stepSeen } from "@/logic/progress-animation";
@@ -21,9 +24,18 @@ import { ProgressCorner } from "./progress-corner";
 type Fake = { place: string; on: PlaceEvents; told: Garage[]; hands: Hand[]; open: boolean };
 const garages: Fake[] = [];
 let able = true;
+vi.mock("@/lib/pictures", () => ({ inSight: (project: string) => garages.some((g) => g.open && g.place !== "corner" && g.told.at(-1)?.project === project) }));
+const drawings: { place: string; on: DrawingEvents; told: DrawingTold[]; touched: Touch[]; replays: boolean[]; open: boolean }[] = [];
+vi.mock("@/lib/drawings/client", () => ({
+  openDrawing: (_: HTMLCanvasElement, place: string, on: DrawingEvents): DrawingHandle => {
+    const d = { place, on, told: [] as DrawingTold[], touched: [] as Touch[], replays: [] as boolean[], open: true };
+    drawings.push(d);
+    return { tell: (x) => void d.told.push(x), size() {}, see() {}, touch: (t) => void d.touched.push(t), replay: (x) => (d.replays.push(x), on.replaying(x)), close: () => void (d.open = false) };
+  },
+}));
+const drawing = (place: string) => drawings.filter((d) => d.open && d.place === place).at(-1);
 vi.mock("@/lib/garage/client", () => ({
   canDraw: () => able,
-  inSight: (project: string) => garages.some((g) => g.open && g.place !== "corner" && g.told.at(-1)?.project === project),
   openGarage: (_: HTMLCanvasElement, place: string, on: PlaceEvents) => {
     const g: Fake = { place, on, told: [], hands: [], open: true };
     garages.push(g);
@@ -68,7 +80,7 @@ function App({ panel }: { panel?: string }) {
   return (
     <>
       <ProgressHere place="pomodoro" inputs={p} sched={null} log={entries} onOpen={() => {}} />
-      {w && hasAnimationPart(p, w, false) && <ProjectAnimation w={w} inputs={p} log={entries} set={(fn) => setP((was) => ({ ...was, work: was.work.map((x) => (x.id === w.id ? (fn((x = { ...x })), x) : x)) }))} />}
+      {w && hasAnimationPart(p, w, false) && <ProjectAnimation w={w} inputs={p} log={entries} />}
       <GarageLarge inputs={p} sched={null} log={entries} />
     </>
   );
@@ -208,17 +220,61 @@ describe("a project's panel", () => {
   it("gives the project a car, or none", async () => {
     render(<App panel="trip" />);
     expect(on("project")).toBeUndefined();
-    fireEvent.click(screen.getByRole("radio", { name: "Car" }));
+    const pick = (name: string) => (fireEvent.click(button(/^Picture:/)), fireEvent.click(screen.getByRole("radio", { name })));
+    pick("Car");
     expect(inputs.work.find((w) => w.id === "trip")!.animation).toBe("car");
     expect(on("project")!.told.at(-1)).toMatchObject({ project: "trip", percent: 0 });
-    fireEvent.click(screen.getByRole("radio", { name: "None" }));
+    // another one takes its place, and is told the project's own colour
+    pick("Moon over the lake");
+    expect(on("project")).toBeUndefined();
+    expect(drawing("project")!.told.at(-1)).toMatchObject({ project: "trip", scene: "moon", colour: "#ffffff", percent: 0, done: false });
+    pick("Any");
+    expect(["moon", undefined]).not.toContain(inputs.work.find((w) => w.id === "trip")!.animation);
+    pick("None");
     expect(inputs.work.find((w) => w.id === "trip")).not.toHaveProperty("animation");
     expect(on("project")).toBeUndefined();
+    expect(drawing("project")).toBeUndefined();
   });
   it("has that part for a project only", () => {
     const p = plan();
     const has = (id: string, done = false) => hasAnimationPart(p, p.work.find((w) => w.id === id)!, done);
     expect([has("thesis"), has("write"), has("trip"), has("trip", true), has("thesis", true)]).toEqual([true, false, true, false, true]);
+  });
+});
+
+describe("a drawing instead of the car", () => {
+  const fig = () => act(() => change((d) => void (d.work.find((w) => w.id === "thesis")!.animation = "fig")));
+  it("shows in the same places, is touched, and opens large when pressed beside what it holds", () => {
+    render(<App />);
+    fig();
+    const d = drawing("pomodoro")!;
+    expect(d.told.at(-1)).toMatchObject({ project: "thesis", scene: "fig", percent: 45 });
+    const img = screen.getByRole("img", { name: /^Fig: Thesis. 45%/ });
+    act(() => d.on.cursor("grab"));
+    fireEvent.pointerDown(img, { pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(img, { pointerId: 1, clientX: 5, clientY: 5 });
+    expect(d.touched.map((t) => t.do)).toEqual(["down", "up"]);
+    expect(garageView()).toBeNull();
+    act(() => d.on.cursor(""));
+    fireEvent.pointerDown(img, { pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(img, { pointerId: 1, clientX: 5, clientY: 5 });
+    screen.getByRole("dialog", { name: "Fig: Thesis" });
+    fireEvent.click(button("Play from the start"));
+    expect(drawing("large")!.replays).toEqual([true]);
+    fireEvent.click(button("Stop playing"));
+    expect(drawing("large")!.replays).toEqual([true, false]);
+    // only a garage can be walked in
+    expect(screen.queryByRole("button", { name: "Walk around" })).toBeNull();
+  });
+  it("the day's is picked in the picture's menu", () => {
+    render(<App />);
+    fireEvent.click(button("How the picture moves"));
+    const days = within(screen.getByRole("radiogroup", { name: "The day's picture" }));
+    fireEvent.click(days.getByRole("radio", { name: "Sundial" }));
+    expect(dayChoice()).toBe("sundial");
+    fireEvent.click(days.getByRole("radio", { name: "New each day" }));
+    expect(dayChoice()).toBe("random");
+    chooseForDays("car");
   });
 });
 

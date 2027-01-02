@@ -1,7 +1,7 @@
 "use client";
 
 import { Popover } from "@base-ui/react/popover";
-import { Car, ChevronDown, ChevronUp, Maximize2, SlidersHorizontal } from "lucide-react";
+import { Car, ChevronDown, ChevronUp, ImageIcon, Maximize2, SlidersHorizontal } from "lucide-react";
 import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -17,15 +17,18 @@ import { AWAY_AT } from "@/logic/car-steps";
 import { runCommand, runCommandOn } from "@/logic/commands";
 import { PLACES } from "@/logic/garage-view";
 import { dayGoalText, onDayGoal } from "@/logic/day-goal";
-import { ANIMATIONS, animationOf, animationText, canAnimate, dayKey, onPickedProject, onPlays, onStepSeen, pickedNow, playsFrom, reachOf, setAnimation, setPlaysFrom, setStepSeen, shownOf, stepBack, stepSeen, type Shown } from "@/logic/progress-animation";
+import { animationOf, animationText, canAnimate, dayKey, onPickedProject, onPlays, onStepSeen, pickedNow, playsFrom, reachOf, setPlaysFrom, setStepSeen, shownOf, stepBack, stepSeen, type Shown } from "@/logic/progress-animation";
+import { animationNamed, dayChoice, EACH_DAY, onDayChoice } from "@/logic/drawings";
 import { movesOnLog, progressInCorner } from "@/logic/switches";
+import { DrawingPicture, type DrawingAsks } from "./drawing-picture";
+import { PicturePicker, PictureTiles } from "./picture-picker";
 import { useNow, useToday } from "./use-now";
 import { useSwitch } from "./use-stores";
 
 /**
  * A progress animation in the places that show one (DESIGN.md §8.11): the day's behind Focus and in Pomodoro, or a
  * picked project's instead, and a project's own in its panel. Whose, how far it is and the words are logic/progress-animation.ts; the drawing is a worker of its
- * own (lib/garage), so nothing here renders while it moves. The large view is garage-large.tsx.
+ * own (lib/garage, and lib/drawings for all but the car), so nothing here renders while it moves. The large view is garage-large.tsx.
  */
 
 const never = () => () => {};
@@ -41,7 +44,8 @@ export function useShown({ inputs, sched, log }: Here, project: string | null): 
   const minute = useNow();
   const onLog = useSwitch(movesOnLog);
   const goal = useSyncExternalStore(onDayGoal, dayGoalText, () => "");
-  return useMemo(() => (project ? shownOf({ inputs, sched, log, run, now, today, minute, onLog, goal }, project) : null), [inputs, sched, log, project, run, now, today, minute, onLog, goal]);
+  const days = useSyncExternalStore(onDayChoice, dayChoice, () => "car" as const);
+  return useMemo(() => (project ? shownOf({ inputs, sched, log, run, now, today, minute, onLog, goal, days }, project) : null), [inputs, sched, log, project, run, now, today, minute, onLog, goal, days]);
 }
 
 /** After a hand let go of a small picture, the story's own camera comes back. */
@@ -51,11 +55,24 @@ const FINE: AddEventListenerOptions = { passive: false };
 export interface PictureHandle {
   hand(h: Hand): void;
 }
+type PictureProps = { place: GaragePlace; shown: Shown; className?: string; /** Focus is in use over it */ used?: boolean; onState?: (s: GarageState) => void; onReplaying?: (on: boolean) => void; onFailed?: () => void; /** pressed, not dragged */ onPress?: () => void; ref?: Ref<PictureHandle>; children?: React.ReactNode };
+/** The picture alone, whichever it is: the car's garage, in the room the place gives it, or a drawing, which is square. */
+export function Picture({ ref, ...p }: PictureProps) {
+  const from = usePlaysFrom(p.shown.project);
+  const onLog = useSwitch(movesOnLog);
+  const able = useCanDraw();
+  const drawing = useRef<DrawingAsks>(null);
+  const garage = useRef<PictureHandle>(null);
+  useImperativeHandle(ref, () => ({ hand: (h) => (h.do === "replay" ? drawing.current?.replay(h.on) : undefined, garage.current?.hand(h)) }), []);
+  if (p.shown.animation === "car" || !able) return <GaragePicture {...p} ref={garage} />;
+  // (another drawing begins anew: what one couldn't do says nothing of the next)
+  return <DrawingPicture key={p.shown.animation} place={p.place} shown={p.shown} from={onLog ? from : null} used={p.used} ref={drawing} onFailed={p.onFailed} onPress={p.onPress} onReplaying={p.onReplaying} />;
+}
 /**
- * The drawing alone. It gives its canvas to the worker, which a canvas can do only once, so the canvas is made here and
+ * The garage. It gives its canvas to the worker, which a canvas can do only once, so the canvas is made here and
  * not by React. A drag looks around; `large`, the wheel and two fingers come closer, and the right button moves sideways.
  */
-export function Picture({ place, shown, className, onState, onFailed, onPress, ref, children }: { place: GaragePlace; shown: Shown; className?: string; onState?: (s: GarageState) => void; onFailed?: () => void; /** pressed, not dragged */ onPress?: () => void; ref?: Ref<PictureHandle>; children?: React.ReactNode }) {
+function GaragePicture({ place, shown, className, used, onState, onFailed, onPress, ref, children }: PictureProps) {
   const large = place === "large";
   const able = useCanDraw();
   const box = useRef<HTMLDivElement>(null);
@@ -162,7 +179,7 @@ export function Picture({ place, shown, className, onState, onFailed, onPress, r
       </p>
     );
   return (
-    <div className={cn("relative overflow-hidden bg-[#14191e]", className)} data-testid="garage" data-place={place} data-drawn={drawn || undefined}>
+    <div className={cn("relative overflow-hidden bg-[#14191e]", className, place === "focus" && (used ? "opacity-15 duration-300" : "duration-1000"))} data-testid="garage" data-place={place} data-drawn={drawn || undefined}>
       <div
         ref={box}
         role="img"
@@ -207,7 +224,7 @@ export function PictureText({ shown, onOpen, children }: { shown: Shown; onOpen?
       </span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">{next}</span>
       {shown.ready && (
-        <Button size="xs" variant="outline" onClick={() => runCommandOn("task-done", shown.project)} title={`Marks “${shown.name}” done, and the car drives away`}>
+        <Button size="xs" variant="outline" onClick={() => runCommandOn("task-done", shown.project)} title={`Marks “${shown.name}” done: ${animationNamed(shown.animation).ends[0].toLowerCase()}${animationNamed(shown.animation).ends.slice(1)}`}>
           Mark it done
         </Button>
       )}
@@ -217,7 +234,7 @@ export function PictureText({ shown, onOpen, children }: { shown: Shown; onOpen?
 }
 
 const Large = ({ project }: { project: string }) => (
-  <Button size="icon-xs" variant="ghost" aria-label="Open it large" title="Open it large, to look and walk around" onClick={() => runCommandOn("garage-open", project)}>
+  <Button size="icon-xs" variant="ghost" aria-label="Open it large" title="Open it large" onClick={() => runCommandOn("garage-open", project)}>
     <Maximize2 />
   </Button>
 );
@@ -250,6 +267,7 @@ const choices = "flex self-start rounded-md border border-border";
 /** How the pictures move and whose shows, from any of them. */
 export function PictureMenu({ inputs, log }: { inputs: PlanInput; log: LogEntry[] }) {
   const [onLog, corner] = [useSwitch(movesOnLog), useSwitch(progressInCorner)];
+  const days = useSyncExternalStore(onDayChoice, dayChoice, () => "car" as const);
   const id = usePicked(inputs, log);
   const picked = inputs.work.find((w) => w.id === id);
   return (
@@ -296,6 +314,10 @@ export function PictureMenu({ inputs, log }: { inputs: PlanInput; log: LogEntry[
                 <span className="text-muted-foreground">The day. To see a project&apos;s instead, press “Show it in Focus” in its panel.</span>
               )}
             </div>
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">The day&apos;s picture</span>
+              <PictureTiles label="The day's picture" value={days} first={[{ id: EACH_DAY, name: "New each day", title: "A different one each day", icon: "random" }]} onPick={(id) => runCommand(`animation-day-${id}`)} />
+            </div>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -336,9 +358,9 @@ export function FocusStage({ inputs, sched, log, title, onOpen, children }: Here
           <Picture
             place="focus"
             shown={shown}
+            used={used}
             className={cn(
               "sticky bottom-0 aspect-[17/10] max-h-[74%] min-h-80 w-full shrink-0 transition-opacity mask-intersect [mask-image:linear-gradient(to_bottom,transparent,black_38%),linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]",
-              used ? "opacity-15 duration-300" : "duration-1000",
             )}
           />
         </div>
@@ -355,7 +377,7 @@ export function FocusStage({ inputs, sched, log, title, onOpen, children }: Here
           {title}
           {shown && (
             <Button size="icon-xs" variant="ghost" className={cn("ml-auto", on ? "text-sky-300" : "text-muted-foreground")} data-of-picture aria-pressed={on} aria-label="Picture behind Focus" title={on ? `Focus without the picture of ${of}` : `Show the progress of ${of} as a picture behind Focus`} onClick={() => runCommand(`animation-focus-${on ? "off" : "on"}`)}>
-              <Car />
+              {shown.animation === "car" ? <Car /> : <ImageIcon />}
             </Button>
           )}
         </div>
@@ -402,19 +424,13 @@ export function ProgressHere({ place, inputs, sched, log, onOpen, className }: H
 }
 
 /** In a project's panel: which picture it has, and the picture. */
-export function ProjectAnimation({ w, inputs, log, set }: { w: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void) => void }) {
+export function ProjectAnimation({ w, inputs, log }: { w: Work; inputs: PlanInput; log: LogEntry[] }) {
   const shown = useShown({ inputs, sched: null, log }, w.id);
   const on = animationOf(w);
   const picked = usePicked(inputs, log) === w.id;
   return (
     <div className="flex flex-col gap-1.5 text-xs">
-      <div role="radiogroup" aria-label="Progress animation" className="flex self-start rounded-md border border-border" data-roving>
-        {[{ id: null, name: "None", about: "No picture for this project" }, ...ANIMATIONS].map((a) => (
-          <button key={a.name} type="button" role="radio" aria-checked={on === a.id} title={a.about} onClick={() => on !== a.id && set((b) => setAnimation(b, a.id))} className={cn("h-6 px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring", on === a.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            {a.name}
-          </button>
-        ))}
-      </div>
+      <PicturePicker value={on} onPick={(to) => runCommandOn(`task-animation-${to ?? "none"}`, w.id)} />
       {shown && (
         <>
           <Picture place="project" shown={shown} onPress={() => runCommandOn("garage-open", w.id)} className="aspect-video rounded-lg" />

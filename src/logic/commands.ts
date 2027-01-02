@@ -1,8 +1,9 @@
+import { ANIMATIONS } from "./drawings";
 import { EXAMPLES } from "@/core/examples";
 import { REVIEW_PRESETS } from "@/core/review";
 import { kept, onDesktop, sendCommand } from "./device";
 import { PRESETS } from "./rhythm";
-import { sectionWords } from "./review-sections";
+import { REVIEW_PARTS, sectionWords } from "./review-sections";
 import { VIEWS } from "./dock";
 
 // more words each view is found by
@@ -95,6 +96,9 @@ export const COMMANDS: Command[] = [
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
   { id: "review-empty", title: "Review: show the sections with nothing to say (or hide them)", group: "Go to", keywords: "empty hidden left out all toggle clean" },
+  // its four parts (review-parts.ts)
+  ...REVIEW_PARTS.map((p): Command => ({ id: `review-part-${p.id}`, title: `Review: go to ${p.name}`, group: "Go to", keywords: `part section ${p.words}` })),
+  ...REVIEW_PARTS.map((p): Command => ({ id: `review-fold-${p.id}`, title: `Review: fold ${p.name} (or open it)`, group: "Go to", keywords: `part collapse expand hide toggle ${p.words}` })),
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: sectionWords("overdue") },
   { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: sectionWords("inbox") },
   { id: "review-backlog", title: "Review: the backlog", group: "Go to", keywords: sectionWords("backlog") },
@@ -200,7 +204,7 @@ export const COMMANDS: Command[] = [
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
-  { id: "task-details", title: "Open the task's details (More settings unfolded)", group: "Do", keywords: "edit settings sliders time deadline priority session rules waits for notes", arg: "details" },
+  { id: "task-details", title: "Open the task's details (the keys on its settings)", group: "Do", keywords: "edit settings sliders time deadline priority session rules waits for notes", arg: "details" },
   { id: "task-done", title: "Finish the task (or reopen it; a reminder: done for today)", group: "Do", keywords: "mark done complete tick check", arg: "done" },
   { id: "task-done-today", title: "Reminder: done for today (or undo)", group: "Do", keywords: "tick check reminder checklist today finish complete", arg: "done today" },
   // earlier days' results (Today's top): the same as their Did it and Clear
@@ -238,7 +242,7 @@ export const COMMANDS: Command[] = [
   { id: "task-waits-first", title: "Once enough of the other is in, the task goes first (on or off)", group: "Do", keywords: "dependency part prefer waits before rest", arg: "goes first" },
   { id: "task-step-add", title: "Add an item to the task's checklist…", group: "Do", keywords: "progress step list tick new", arg: "add to the checklist of" },
   { id: "task-step-bar", title: "Add a progress bar to the task", group: "Do", keywords: "slider slides pages max marked how far", arg: "add a progress bar to" },
-  { id: "task-step-mark", title: "Mark how far the task is… (30, +5, an item's name)", group: "Do", keywords: "progress slide page stopped at checklist tick bar", arg: "mark how far" },
+  { id: "task-step-mark", title: "Mark how far the task is… (30, +5, 60%, an item's name)", group: "Do", keywords: "progress slide page stopped at checklist tick bar", arg: "mark how far" },
   { id: "task-step-next", title: "Tick the next item of the task's checklist", group: "Do", keywords: "progress step bar one more", arg: "tick the next item of" },
   { id: "task-step-again", title: "Checklist of a repeating task: starts again each time, or goes on where it was", group: "Do", keywords: "progress occurrence reset carry on", arg: "checklist starts again" },
   { id: "task-step-times", title: "Time for each item of the task's checklist (show or hide)", group: "Do", keywords: "minutes per slide item length", arg: "time for each item of" },
@@ -394,12 +398,13 @@ export const COMMANDS: Command[] = [
   // (last, so the saved results of the others stay in their files: command-cases.ts deals them out in turns)
   { id: "timer-another", title: "Timer: another task the time went to…", group: "Do", keywords: "stop log add share split pick where" },
   // a project's progress as a picture that moves (progress-animation.ts, garage-view.ts)
-  { id: "task-animation-car", title: "Progress animation of the project: the car", group: "Do", keywords: "garage mechanic picture 3d totem show progress task's", arg: "car for" },
+  ...ANIMATIONS.map((a): Command => ({ id: `task-animation-${a.id}`, title: `Progress animation of the project: ${a.the}`, group: "Do", keywords: `${a.id === "car" ? "garage mechanic 3d" : "drawing sketch tree clock"} picture totem show progress task's`, arg: `${a.id} for` })),
+  { id: "task-animation-random", title: "Progress animation of the project: any, at random", group: "Do", keywords: "picture drawing surprise pick another", arg: "any picture for" },
   { id: "task-animation-none", title: "Progress animation of the project: none", group: "Do", keywords: "garage car picture 3d totem remove off task's", arg: "no car for" },
-  { id: "garage-open", title: "Garage: open it large, to look around", group: "Do", keywords: "progress animation car 3d full screen big camera turn", arg: "garage of" },
+  { id: "garage-open", title: "Progress animation: open it large", group: "Do", keywords: "garage car 3d drawing full screen big camera turn look", arg: "garage of" },
   { id: "garage-walk", title: "Garage: walk around in it", group: "Do", keywords: "progress animation car 3d free roam camera move explore" },
   { id: "garage-story", title: "Garage: the camera back to the story", group: "Do", keywords: "progress animation car 3d stop walking follow reset" },
-  { id: "garage-replay", title: "Garage: play the project from the start (again: stop)", group: "Do", keywords: "progress animation car 3d replay again watch steps history" },
+  { id: "garage-replay", title: "Progress animation: play it from the start (again: stop)", group: "Do", keywords: "garage car 3d drawing replay again watch steps history" },
   { id: "animation-focus-on", title: "Progress animation behind Focus: on", group: "Do", keywords: "car garage picture show backdrop background" },
   { id: "animation-focus-off", title: "Progress animation behind Focus: off", group: "Do", keywords: "car garage picture hide backdrop background plain" },
   { id: "animation-pomodoro-on", title: "Progress animation in Pomodoro: on", group: "Do", keywords: "car garage picture show unfold" },
@@ -423,7 +428,9 @@ export const COMMANDS: Command[] = [
   { id: "animation-moves-live", title: "Progress animation: moves as I work", group: "Do", keywords: "car garage continuous timer live progress mode" },
   { id: "animation-corner-on", title: "Progress animation in the corner when I log: on", group: "Do", keywords: "car garage small popup show" },
   { id: "animation-corner-off", title: "Progress animation in the corner when I log: off", group: "Do", keywords: "car garage small popup hide" },
-  { id: "animation-show-project", title: "Progress animation in Focus: the project's, instead of the day's", group: "Do", keywords: "car garage which whose select task's", arg: "in Focus the car of" },
+  { id: "animation-show-project", title: "Progress animation in Focus: the project's, instead of the day's", group: "Do", keywords: "car garage which whose select task's", arg: "in Focus the picture of" },
+  ...ANIMATIONS.map((a): Command => ({ id: `animation-day-${a.id}`, title: `The day's picture: ${a.the}`, group: "Do", keywords: "progress animation today drawing focus pomodoro pick" })),
+  { id: "animation-day-random", title: "The day's picture: a different one each day", group: "Do", keywords: "progress animation today drawing focus pomodoro random shuffle surprise" },
   { id: "animation-show-day", title: "Progress animation in Focus: the day's", group: "Do", keywords: "car garage which whose today back" },
   // the rows of what a task waits for, in its panel (waits-table.tsx)
   { id: "task-waits-pick", title: "Waits for: pick every row in the task's panel", group: "Go to", keywords: "dependency dependencies after select all table several" },

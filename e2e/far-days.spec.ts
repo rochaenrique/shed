@@ -53,9 +53,9 @@ test("a long end: far weeks are rough, a summed task's block acts on one occurre
   await summed.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("summed-note")).toContainText(/occurrences?, ~/);
-  const actions = page.getByRole("group", { name: "The task" });
-  await expect(actions.getByRole("button", { name: /^Finish the one due/ })).toBeVisible();
-  const remove = actions.getByRole("button", { name: /^Remove the one due/ });
+  await page.getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("button", { name: /^Finish the one due/ })).toBeVisible();
+  const remove = page.getByRole("button", { name: /^Remove the one due/ });
   const n = Number((await page.getByTestId("summed-note").textContent())!.match(/(\d+) occurrence/)![1]);
   await remove.click();
   // that one is gone from the summed task; the rest are still summed (or the block went with it)

@@ -112,6 +112,8 @@ function focusables(row: Element): HTMLElement[] {
  *   now), else its first; previous row and a page up enter the list above at its last.
  * - With no list that way, a move goes to the nearest thing to press in that direction (the button below, the
  *   one to the right), in the same panel.
+ * - Inside an element marked `data-keylist-flow` (Review's tiles, in two columns) up and down go in the page's order
+ *   instead, so the end of the first column leads to the top of the second.
  * - With nothing focused (a click on a panel's empty space), a move starts in the focused panel.
  *
  * Text boxes keep their keys; keys a view used first (calendar, grids, menus, the outline) aren't taken.
@@ -144,7 +146,7 @@ export function keylistKey(e: KeyboardEvent) {
   if (g && inGroup(e, a!, g, t)) return;
   const list = t.closest<HTMLElement>("[data-keylist]");
   const done = list && t !== list ? inList(e, a!, list, t) : enter(e, a!, t);
-  if (!done && dir !== "first" && dir !== "last") nearest(e, t, dir);
+  if (!done && dir !== "first" && dir !== "last" && !inFlow(e, t, dir)) nearest(e, t, dir);
 }
 
 type Dir = "down" | "up" | "left" | "right" | "first" | "last";
@@ -224,6 +226,31 @@ function enter(e: KeyboardEvent, a: string, t: HTMLElement): boolean {
   const between = t !== area && candidates(area, t).some((c) => (down ? after(t, c) && after(c, list) : after(list, c) && after(c, t)) && !list.contains(c));
   if (between) return false;
   go(e, el);
+  return true;
+}
+
+/** Up or down in the page's order, past what is on the same line of the same box and past text boxes, which would keep the keys; from the first or the last, out of it (`nearest`). */
+function inFlow(e: KeyboardEvent, t: HTMLElement, dir: Dir): boolean {
+  const flow = t.closest("[data-keylist-flow]");
+  if (!flow || (dir !== "down" && dir !== "up")) return false;
+  const box = (el: Element) => el.closest("section, header");
+  const rowOf = (el: Element) => {
+    const list = el.closest("[data-keylist]");
+    return list && rowsOf(list).find((r) => r.contains(el));
+  };
+  // a list's row is left whole, also when its buttons are on a second line
+  const mine = rowOf(t);
+  const from = t.getBoundingClientRect();
+  const beside = (c: HTMLElement) => {
+    const r = c.getBoundingClientRect();
+    return box(c) === box(t) && r.height > 0 && Math.abs(r.top + r.height / 2 - from.top - from.height / 2) < Math.max(from.height, r.height) / 2;
+  };
+  const all = candidates(t.closest<HTMLElement>("[data-area]"), t).filter((c) => flow.contains(c) && !mine?.contains(c) && !c.matches("input, textarea, select") && !beside(c));
+  const next = dir === "down" ? all.find((c) => after(t, c)) : all.filter((c) => after(c, t)).pop();
+  if (!next) return false;
+  // up, into a list's last row: its first button, as anywhere else
+  const row = rowOf(next);
+  go(e, (row && main(focusables(row).filter(shown))) ?? next);
   return true;
 }
 

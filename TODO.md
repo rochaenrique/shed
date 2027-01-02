@@ -15,6 +15,11 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The drawings of progress** (DESIGN §8.11; 2 Jan 2027): a project's panel has "Pick a picture": the car, the man in the clock, the moon over the lake, the sundial, the samaúma and the fig, any at random, or none. The day's is picked in the menu on the picture's line, or is a different one each day. Touch what is in them; press beside it and it opens large, where it plays from the start. Taken, say if it's wrong: with all hours done the ending still waits for the project to be marked done; only one picture moves at a time, and it stands still when nothing happens to it for 15 s and no timer runs on it. Untested: a finger on a wheel or on the boat, the desktop window.
+- [ ] **The Selected view, "The mix"** (DESIGN §8.1; 2 Jan 2027): one look for a task, a project, a reminder, an event and a marker. Five buttons that never move, grey with the reason when they can't be used; the ring sets how far a task is when it has no checklist; no "More settings" any more. Taken: reminders leave out what means nothing for them (sessions, priority, finish early, essential); an event can be edited and deleted from Today.
+- [ ] **Review in four parts, with the bar** (2 Jan 2027): To decide, What's ahead, What happened and Habits, each with its colour. Four pieces on top fill as you go down, and each opens its sections.
+- [ ] **Today without the box under the list** (2 Jan 2027): one line says what is done, ahead and planned. "Now", "Next" and the day as a bar are gone from it; the bar is still in Focus, and the Week has the day to drag in.
+- [ ] **"Leave at…", one day only** (2 Jan 2027): use it for a while, then say whether it should be able to be for every time.
 - [ ] **The timer: how long ago, and when it ends** (DESIGN §8.10; 1 Jan 2027): for two minutes after Start the card asks "Began earlier?", with 5, 10, 15 and 30 minutes ago in one press; then that goes by itself. "Set it right" has the same four beside its field, also for a stop or a break. "Ends at 10:30" is always on the card, and on hover in the small window. Taken: it is the end of this task's time, never the day's; starting is the same one press as before.
 - [ ] **Several rows at once** (DESIGN §8.1, §8.9; 1 Jan 2027): in Events, Markers & changes, Routines and Archived, and in a List day: Shift+click or Shift+arrows (Alt+Shift+arrows while in the search box) pick a run, Ctrl+click or Ctrl+Shift+Space one more, Esc goes back to one. In the lists, Enter shows the fields they share, and while searching "Pick all" takes everything found. In a List day a bar under the list has deadline, length, priority, move, backlog, finish and delete. One Undo for all. Taken: with one row picked nothing looks different; a new search drops what was picked; a Timeline day stays as it was, as Shift draws a time range there.
 - [ ] **Work for an exam** (DESIGN §3.13; 1 Jan 2027): Today says which coming exam has no work, with *Link tasks…* and *Needs none*; the exam's own editor lists its work. You link tasks you have; none is made. Taken: a linked task is due the day before and moves with the exam, **in place of any deadline it had**; a task of the exam's project already due by then counts, so nothing is said; unlinking keeps the date. Settings, "Remind me of exams with no work linked", on by default.
@@ -127,7 +132,8 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **Built, waiting for the user's test** (1 Jan 2027): up and down are off a List day's row (dragging, the keys and the commands stay); Review leaves out the sections with nothing to say and names them in its last line, which shows them.
 - **Proposed** (1 Jan 2027): [docs/simpler.md](docs/simpler.md), with what was counted and where every control and section would go, and clickable mockups, [docs/sketches/simpler.html](docs/sketches/simpler.html): one view for everything, Review in four parts, a calmer Today. 
 - **Decided** (user, 1 Jan 2027): *Selected view:* six blocks with only the rows its kind has, but not that plain look: today's panel is livelier, so merge the two. *Done* is the block when one is picked, else the whole task, with a word under it that says which. *Review:* one page (A), with harder parts like B's and something small only to find things: no sidebar that feels like a wiki. Habits show both the last 8 weeks and the chosen dates. The order is left to shed's side: the selected view, then Review with the previews, then Today.
-- **Drawn, to pick from:** [selected-view.html](docs/sketches/selected-view.html) (six looks) and [review.html](docs/sketches/review.html) (five layouts). **Open:** whether the box under a Timeline day (Now, Next and the day's strip) stays in Today.
+- **Picked** (user, 2 Jan 2027) and built, waiting for the user's test (above): look 6, "The mix", for the selected view ([selected-view.html](docs/sketches/selected-view.html)); layout 2, "Bar", for Review ([review.html](docs/sketches/review.html)), with a colour for each part; the box under a Timeline day is gone from Today.
+- **Left:** the rest of Today's calmer look (part C of docs/simpler.md), and then the other views.
 
 ---
 
@@ -291,7 +297,7 @@ It can be opened at any time, for tomorrow too.
 
 **The car is built** (26 Dec 2026, DESIGN §8.11): behind Focus, in Pomodoro and the project's panel, and large, to look and walk around.
 
-**Next (user, 26 Dec 2026):** the tree and the clock, later.
+**Five drawings are built** (2 Jan 2027, DESIGN §8.11): the man, the moon, the sundial, the samaúma and the fig, for a project or for the day.
 
 **Decided (user, 26 Dec 2026), for the car and to start from for the others:**
 - The look is light pencil and marker on dark paper, in 3D, more like a sketch and less like a cartoon: number 6 of [docs/sketches/car-styles.html](docs/sketches/car-styles.html). A look is picked on one scene before the whole animation is drawn.
@@ -303,19 +309,33 @@ It can be opened at any time, for tomorrow too.
 **Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The clocks and the tree, one scene each, to pick a look from (1 Jan 2027): [clocks-and-tree.html](docs/sketches/clocks-and-tree.html). Three proposals for each, after the user's answers (1 Jan 2027): [clocks-and-tree-proposals.html](docs/sketches/clocks-and-tree-proposals.html). The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
 
 **Left, in the order proposed:**
-1. **The tree and the clock**, one scene each in this look first. To decide: whether the tree is a project's, like the car, or the day's (proposed: a project can have it instead of the car, and the day's comes after).
-   **Clocks the user has in mind** (31 Dec 2026, for later; also for the small window's "cooler timers"):
-   - **The Vitruvian man:** Leonardo's drawing of a man in a circle, as an old, more realistic ink drawing in the car's hand-drawn style. His arms are the clock's hands, or the whole man turns.
-   - **A moon clock:** the moon tells the time, or how much of it is left. A real moon dial only fits the moon's phase, so it would be adjusted to the time.
-   - **A sundial** with a sunset behind it: still a drawing, so it fits the app, but closer to real and less technical. You can move the camera around it and see the light and the shadow change.
-   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). One scene of each is drawn (1 Jan 2027, above), flat and with no camera. **What the user said** (1 Jan 2027): all of them are liked, and they look like the car's artist, but each needs more of its own personality. *The man:* long arms look wrong, so a leg takes over when an arm can't reach, even pointing up; more old, Roman, an inventor's. *The moon:* more mysterious and more real, still drawn. *The sundial:* a richer scene (a rock, a town square) and a detailed dial with writing from the time. *The tree:* a tropical one, richer ground, the sun going by, stars and a hardly visible Milky Way. Three proposals of each are drawn. **What the user said of them** (1 Jan 2027): *The man:* the notebook is best and the machine with its gears is really cool: mix them, and make more unique ones of each. *The moon:* A by far, but the man in the boat is too much in step with it; no ring of progress. *The sundial:* A, its dial on the rock, with a more natural and random scenery that is one with it; the sun may hardly show. *The tree:* C is best, A and B are boring; Brazilian, not stereotypical; grown branch by branch, twisting, with things that fall, never zoomed. Third round: [man.html](docs/sketches/man.html), [moon.html](docs/sketches/moon.html), [sundial.html](docs/sketches/sundial.html), [tree.html](docs/sketches/tree.html). **Picked** (user, 1 Jan 2027): the running page with the clockwork opening behind him; the moon without the village; the broken coast; the samaúma first, the fig second once it grows naturally. All should answer to the mouse. Drawn so in the same four files; next, after the user has looked: bring them into the app where the car is.
+1. **Endings for the trees:** all hours done and marked done look nearly the same on the fig and the samaúma. Proposed: every firefly lights and the figs ripen; all pods open and the fluff drifts over the water. To decide: yes or no.
 2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
 3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
 4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.
 
-**Done when:** the tree and the clock can be picked where the car is, they show in Peek too, and `npm run perf:check` and opening the app are as before.
+5. **Two more trees: a goiaba and a mango** (user, 2 Jan 2027; later). As the samaúma and the fig: each a place of its own, growing with the hours and bearing its fruit (guavas, mangoes). **Done when** both can be picked where the others are, at the same quality and the same low cost.
+6. **How each drawing wears its project's colour:** proposals in [colours.html](docs/sketches/colours.html), to pick from (user, 2 Jan 2027: leaves or background for the trees, a tone for the man, the dial's markings for the sundial, the boat and the water for the moon, and a secret for reddish ones).
+
+**Decided** (user, 2 Jan 2027): the man, the moon, the sundial, the samaúma and the fig go into the app, the golden ipê doesn't. Each project picks its own; the day has one that is picked, or a different one each day.
+
+**Done when:** they show in Peek too, and `npm run perf:check` and opening the app are as before.
 
 **From other apps:** Forest and Flora grow a tree and kill it when you leave; Focus Friend's bean loses its knitting. Proposed for shed: nothing ever dies, as a late day is replanned and not punished.
+
+---
+
+## How heavy the whole app is (user, 2 Jan 2027; after the regular features)
+
+**The ask:** a general check of the performance of the entire app, above all of the drawings: they mustn't "burn the CPU at all", and the app should be light in general, with really low memory and really low overhead. If the drawings are heavy, they can go to a lower-level renderer, as they are quite simple drawings even with their animations.
+
+**How it is today:** `npm run perf:check` keeps the engine's speed and how long a key takes to show; nothing measures the processor or the memory of the app at rest. One progress picture moves at a time, in a worker of its own, and only while the timer runs on it, something logged plays or a pointer was just on it; a window behind others stands still (`src/lib/pictures.ts`, `src/lib/drawings/client.ts`).
+
+**To do:** (1) measure, in the built app and in the installed one: processor and memory at rest, with Focus and a picture behind it, with the timer running, with the window behind others and hidden, for each picture, and after a day open; the size of what is loaded when it opens. (2) Write budgets and a script that checks them, beside `perf:check`. (3) Fix what is over them, the heaviest first; for the drawings: fewer pictures a second, fewer and smaller canvases, and WebGL (or WebGPU) where drawing in 2D is what costs.
+
+**Done when:** the numbers are in DESIGN.md with their budgets, the check fails when one is broken, and at rest the app takes next to no processor time (proposed: under 1% of one core with no picture moving, under 5% with one, under 300 MB in all).
+
+**To decide:** the budgets, once the first numbers are there.
 
 ---
 

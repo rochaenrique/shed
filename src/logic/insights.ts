@@ -91,7 +91,7 @@ function keptPeriods(days: KeptDay[], unit: "day" | "week") {
 const MISSING = {
   future: "These dates haven’t come yet.",
   "no-log": "Not enough logged yet: tick blocks in Today, and this compares them with the plan you accepted.",
-  "no-plan": "No plan was accepted for these days. Accept the plan (at the end of Review, or in the status bar): the days from then on are compared with it.",
+  "no-plan": "No plan was accepted for these days. Accept the plan (at the end of Ahead, or in the status bar): the days from then on are compared with it.",
   "nothing-planned": "The accepted plan had nothing to compare on these days yet.",
 };
 

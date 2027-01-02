@@ -26,7 +26,7 @@ test("Skip: something else takes the block's time, Today says when the task come
   const first = rows.first();
   await expect(first).toContainText("Calculus II");
   await first.locator("[data-task-name], button").filter({ hasText: "Calculus II" }).first().click();
-  await page.getByRole("group", { name: "This block" }).getByRole("button", { name: "Skip" }).click();
+  await page.getByRole("toolbar", { name: "Task actions" }).getByRole("button", { name: "Skip" }).click();
   await settled(page);
   await expect(rows.first()).toContainText("Physics");
   const skipped = page.getByRole("region", { name: "Skipped" });

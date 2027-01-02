@@ -26,7 +26,7 @@ const JUMP_VIEWS: Record<JumpTarget, ViewId> = {
   "known-changes": "markers",
 };
 import { useKeylists } from "./roving";
-import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
+import { RENAME_EVENT, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
 import { useAsk } from "./ask";
 import { Header } from "./header";
@@ -100,11 +100,13 @@ import { inArchive } from "@/logic/archive";
 import { eventPlace, followHit } from "@/logic/event-place";
 import { fixPlan } from "@/logic/plan-edits";
 import { showEmptySections } from "@/logic/review-empty";
+import { openPartOf } from "@/logic/review-parts";
+import { isSection, partOf } from "@/logic/review-sections";
 import { askedRange, reviewedRange } from "@/logic/review-range";
 import { carryOut, type JumpTarget, LIST_VIEWS, nameIn, type ReviewPart, type Screen } from "@/logic/run-command";
 import { acceptPlan, planStatus } from "@/logic/status";
 import { selectionTarget } from "@/logic/task-commands";
-import { isGroup, placeTasks } from "@/logic/task-edits";
+import { placeTasks } from "@/logic/task-edits";
 import { ensureSelection, showMode, showPin, showView } from "@/logic/views";
 import { SelectionTarget, useSelectionOwner } from "./selection-slot";
 
@@ -392,6 +394,8 @@ export function Planner() {
   // the status bar's behind, overdue and free hours: the Review view, at that part
   const openReview = (part: ReviewPart) => {
     showView("review");
+    const section = part === "behind" ? "overdue" : isSection(part) ? part : null;
+    if (section) openPartOf(section);
     // once Review is drawn: on a busy computer that takes longer than any fixed wait. A part that isn't there (nothing overdue): its top
     const from = performance.now();
     let cleared = false;
@@ -407,7 +411,7 @@ export function Planner() {
       const found = shown ? view!.querySelector<HTMLElement>(`[data-catchup="${part}"]`) : null;
       const at = found?.getClientRects().length ? found : null;
       // left out for having nothing to say: asked for, it shows
-      if (!at && view?.querySelector(`[data-left-out="${part}"]`)) showEmptySections(true);
+      if (!at && section && view?.querySelector(`[data-left-out="${part}"]`)) showEmptySections(true, partOf(section));
       const waited = performance.now() - from;
       if (!at && waited < (shown ? 500 : 5000)) return void setTimeout(go, 40);
       const el = at ?? view;
@@ -421,7 +425,7 @@ export function Planner() {
   const reviewed = () => reviewedRange(reviewRange, inputs!);
   const reviewDates = (ask: string) => {
     showView("review");
-    if (ask !== "pick") setTimeout(() => document.querySelector('[data-testid="review-view"]')?.scrollIntoView({ block: "start" }), 80);
+    if (ask !== "pick") setTimeout(() => document.querySelector('[data-testid="review-view"] [data-catchup="part-went"]')?.scrollIntoView({ block: "start" }), 80);
     if (ask !== "pick") setReviewRange(askedRange(ask, reviewed(), inputs!));
     // the palette gives the focus back as it closes; then the first date has it
     else setTimeout(() => document.querySelector<HTMLElement>("[data-review-dates] button")?.focus(), 200);
@@ -584,11 +588,6 @@ export function Planner() {
   if (!tree || !inputs) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>;
   // what Find looks in for a task by what it is, not only its name (mark-find.tsx)
   const markPlan = { inputs, sched };
-  // Projects' details for a task, folded under "More settings" in its editor
-  const more = (id: string) => {
-    const w = inputs.work.find((x) => x.id === id);
-    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={isGroup(inputs, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} inEditor /> : null;
-  };
 
   const taskEditor = (id: string) => (
     <Zone id="TaskEditor"><TaskEditor
@@ -606,7 +605,6 @@ export function Planner() {
       onPin={() => pin(id)}
       onShowDay={(d) => showDay(d, id)}
       onJump={(x) => revealWork(x)}
-      more={more(id)}
     /></Zone>
   );
   const pin = (id: string) => {
@@ -628,8 +626,7 @@ export function Planner() {
         onClose={() => changeLayout((l) => closeTab(l, v))}
         onShowDay={(d) => showDay(d, id)}
         onJump={(x) => revealWork(x)}
-        more={more(id)}
-      /></Zone>
+        /></Zone>
     );
   };
   const tabTitle = (v: ViewId) => (isPin(v) ? `Pin: ${inputs.work.find((w) => w.id === v.slice(4))?.name ?? sched?.buckets.find((b) => b.id === v.slice(4))?.name ?? "Pinned"}` : viewTitle(v));
@@ -679,7 +676,6 @@ export function Planner() {
             undo={undo}
             canUndo={canUndo}
             onJump={(id) => revealWork(id)}
-            renderMore={more}
             reveal={v === "today" ? reveal : null}
             blockCommand={blockCommand}
             onCommandDone={() => setBlockCommand(null)}
@@ -717,7 +713,6 @@ export function Planner() {
               update={update}
               results={sched?.buckets}
               log={log}
-              record={record}
               onNewTask={() => {
                 setBrowserCreate(true);
                 setBrowserOpen(true);
@@ -733,7 +728,6 @@ export function Planner() {
               onOpenWeek={() => showView("routine")}
               sched={sched}
               onEdit={setEditing}
-              onEditDetails={(id) => setEditing(id)}
               onShowDay={showDay}
               planId={tree?.planId}
             /></Zone>

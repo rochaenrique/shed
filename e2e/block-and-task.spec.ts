@@ -27,7 +27,8 @@ async function command(page: Page, title: string) {
   await page.keyboard.press("Enter");
   await expect(box).toHaveCount(0);
 }
-const thisBlock = (page: Page) => page.getByRole("group", { name: "This block" });
+/** what Selection says of the block picked: "Planned today 09:00–13:00 · 4h" */
+const thisBlock = (page: Page) => page.getByTestId("selected-state");
 
 test("Today: the block picked is the one ticked, Selection follows it, and again says it's done", async ({ page }) => {
   await open(page);
@@ -37,18 +38,18 @@ test("Today: the block picked is the one ticked, Selection follows it, and again
   // Selection open on the first, then the keys go down to a later one: Selection goes with them
   await open_.first().locator("button:not([data-keylist-aside] button)").first().click();
   await expect(thisBlock(page)).toBeVisible();
-  const was = await thisBlock(page).locator("p").textContent();
+  const was = await thisBlock(page).textContent();
   await open_.last().locator("button:not([data-keylist-aside] button)").first().focus();
-  await expect(thisBlock(page).locator("p")).not.toHaveText(was!);
+  await expect(thisBlock(page)).not.toHaveText(was!);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-  const which = (await thisBlock(page).locator("p").textContent())!.match(/\d\d:\d\d–\d\d:\d\d/)![0];
+  const which = (await thisBlock(page).textContent())!.match(/\d\d:\d\d–\d\d:\d\d/)![0];
   await command(page, "Current block: done");
-  await expect(thisBlock(page).locator("p")).toContainText(`${which} (done)`);
+  await expect(thisBlock(page)).toHaveText(new RegExp(`^Done .*${which}`));
   await settled(page);
   await expect(open_.first()).toBeVisible();
   await command(page, "Current block: done");
   await expect(page.getByTestId("block-note")).toContainText(`${which} is already done`);
-  await expect(thisBlock(page).locator("p")).toContainText(`${which} (done)`);
+  await expect(thisBlock(page)).toHaveText(new RegExp(`^Done .*${which}`));
 });
 
 test("Week: the block the keys are on is the one ticked, not the one on now", async ({ page }) => {

@@ -5,10 +5,11 @@ import type { ISODate } from "@/core/dates";
 import type { PlanInput } from "@/core/schema";
 import { AvailabilityPanel, type AvailabilityPart, ExceptionRow, KnownChangesText } from "./availability-panel";
 import { CycleCard } from "./cycle-editor";
-import { ChangeRow, ChangesText, EventRow, EventsText, HolidayRow } from "./events-section";
+import { EventPanel, MarkerPanel } from "./event-panel";
+import { ChangeRow, ChangesText, EventsText, HolidayRow } from "./events-section";
 import { uid } from "@/logic/ids";
 import { ListerView, type ListRequest, type ListRow, type ListSection } from "./lister-view";
-import { MarkerEditor, MarkersText, TaskReminderEditor } from "./markers-section";
+import { MarkersText, TaskReminderEditor } from "./markers-section";
 import { ReminderRow } from "./reminder-row";
 import { DefaultSettings, RangeEditor, RoutineSettings } from "./routines-section";
 import type { Mutator } from "@/logic/session";
@@ -49,7 +50,8 @@ export function EventsView({
       const e = r.item;
       return {
         ...line(r),
-        editor: () => <EventRow e={e} inputs={inputs} update={update} />,
+        framed: true,
+        editor: (close) => <EventPanel e={e} inputs={inputs} update={update} links={[{ label: "Show on the calendar", run: () => onShow(e.id, e.date ?? null) }, { label: "Find its dates…", run: () => onBrowse(e.title) }]} onClose={close} closeLabel="Close" onGone={close} />,
         remove: (d) => removeEvent(d, e.id),
         many: { kind: "event", id: e.id },
         actions: [
@@ -91,7 +93,8 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       const m = r.item;
       return {
         ...line(r),
-        editor: () => <MarkerEditor m={m} inputs={inputs} update={update} />,
+        framed: true,
+        editor: (close) => <MarkerPanel m={m} inputs={inputs} update={update} links={show(m.date)} onClose={close} onGone={close} />,
         remove: (d) => removeMarker(d, m.id),
         many: { kind: "marker", id: m.id },
         actions: show(m.date),

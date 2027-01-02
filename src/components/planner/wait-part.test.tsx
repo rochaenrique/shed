@@ -7,7 +7,7 @@ import { entry, type LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
 import type { Mutator } from "@/logic/session";
 import { MovedParts, StartNow } from "./waiting-note";
-import { WorkDetails } from "./work-panel";
+import { WaitsFor } from "./task-fields";
 
 /** Waiting for part of a task, in the panel of the one that waits. */
 const task = (id: string, hours: number, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888888", demand: { kind: "fixed", hours }, ...extra });
@@ -26,7 +26,7 @@ function Panel({ work, log = [], of = "Exams" }: { work: Work[]; log?: LogEntry[
     <>
       <MovedParts inputs={plan} update={update} of="Exams" />
       <StartNow inputs={plan} log={log} update={update} id={of} />
-      <WorkDetails work={plan.work.find((w) => w.id === "Exams")!} inputs={plan} update={update} isParent={false} log={log} record={() => {}} />
+      <WaitsFor work={plan.work.find((w) => w.id === "Exams")!} inputs={plan} log={log} set={(fn) => update((d) => fn(d.work.find((w) => w.id === "Exams")!))} />
       <button onClick={() => update((d) => void (d.work[0].demand = { kind: "fixed", hours: 8 }))}>longer</button>
     </>
   );

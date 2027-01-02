@@ -85,7 +85,7 @@ describe("how far a project is", () => {
 });
 
 describe("a project's picture", () => {
-  const now = (inputs: PlanInput, log: LogEntry[] = [], run: PomodoroRun | null = null, time = "10:00"): Now => ({ inputs, sched: null, log, run, today: D, minute: 600, now: at(time), onLog: movesOnLog.on(), goal: "" });
+  const now = (inputs: PlanInput, log: LogEntry[] = [], run: PomodoroRun | null = null, time = "10:00"): Now => ({ inputs, sched: null, log, run, today: D, minute: 600, now: at(time), onLog: movesOnLog.on(), goal: "", days: "car" });
   const timer = (ids: string[], time = "09:00") => newTimer({ id: "r", ids, names: {}, style: "open", date: D, minute: 540, now: at(time) });
 
   it("is a project's own: not a task's, a reminder's or one that repeats", () => {
@@ -186,7 +186,7 @@ describe("a project's picture", () => {
   });
 
   it("says where it is and what comes next", () => {
-    const text = (percent: number | null, more = {}) => animationText({ project: "p", name: "P", color: "#60a5fa", percent, done: false, ready: false, working: false, waits: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
+    const text = (percent: number | null, more = {}) => animationText({ project: "p", animation: "car", name: "P", color: "#60a5fa", percent, done: false, ready: false, working: false, waits: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
     expect(text(42)).toEqual({ at: "42% · Engine in", next: "Next at 45%: panels and wheels" });
     expect(text(97).next).toBe("The car drives away when you mark the project done");
     expect(text(100, { ready: true }).next).toMatch(/Mark the project done/);

@@ -12,12 +12,24 @@ import { cn } from "@/lib/utils";
 import { runCommandOn } from "@/logic/commands";
 import { closeGarageView, garageView, onGarageView, openGarageView, type GarageView } from "@/logic/garage-view";
 import { actionOf } from "@/logic/keymap";
+import type { Shown } from "@/logic/progress-animation";
+import { DrawingLarge } from "./drawing-large";
 import { Picture, PictureMenu, PictureText, useShown, type PictureHandle } from "./progress-animation";
 
 /** A project's progress animation over the whole window (logic/garage-view.ts): to look around, walk, and see it all again. */
 export function GarageLarge({ inputs, sched, log }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] }) {
   const view = useSyncExternalStore(onGarageView, garageView, () => null);
-  return view && <Large key={view.project} view={view} inputs={inputs} sched={sched} log={log} />;
+  return view && <Either key={view.project} view={view} inputs={inputs} sched={sched} log={log} />;
+}
+type All = { view: GarageView; inputs: PlanInput; sched: Schedule | null; log: LogEntry[] };
+function Either({ view, inputs, sched, log }: All) {
+  const shown = useShown({ inputs, sched, log }, view.project);
+  // deleted, or its animation taken away, while it is open
+  useEffect(() => {
+    if (!shown) closeGarageView();
+  }, [shown]);
+  if (!shown) return null;
+  return shown.animation === "car" ? <Large view={view} shown={shown} inputs={inputs} log={log} /> : <DrawingLarge view={view} shown={shown} inputs={inputs} log={log} />;
 }
 
 /** This long without a move and the buttons fade, ms. */
@@ -27,9 +39,8 @@ type Way = "ahead" | "behind" | "left" | "right" | "up" | "down";
 const KEYS: Record<string, Way> = { KeyW: "ahead", KeyS: "behind", KeyA: "left", KeyD: "right", KeyE: "up", KeyQ: "down" };
 const MOVES: Record<string, Way> = { "list-up": "ahead", "list-down": "behind", "list-collapse": "left", "list-expand": "right" };
 
-function Large({ view, inputs, sched, log }: { view: GarageView; inputs: PlanInput; sched: Schedule | null; log: LogEntry[] }) {
+function Large({ view, shown, inputs, log }: Omit<All, "sched"> & { shown: Shown }) {
   const { project, asked } = view;
-  const shown = useShown({ inputs, sched, log }, project);
   const picture = useRef<PictureHandle>(null);
   const [state, setState] = useState<GarageState | null>(null);
   const walking = state?.camera === "walk";
@@ -48,10 +59,6 @@ function Large({ view, inputs, sched, log }: { view: GarageView; inputs: PlanInp
   useEffect(() => {
     if (asked && there) carryOut(asked.what);
   }, [asked, there]);
-  // deleted, or its animation taken away, while it is open
-  useEffect(() => {
-    if (!shown) closeGarageView();
-  }, [shown]);
 
   // the keys held, by their place on the keyboard
   const held = useRef(new Map<string, Way>());
@@ -108,7 +115,6 @@ function Large({ view, inputs, sched, log }: { view: GarageView; inputs: PlanInp
   }, []);
   const fades = cn("transition-opacity duration-500 has-focus-visible:opacity-100 focus-visible:opacity-100 hover:opacity-100", quiet && "opacity-0");
 
-  if (!shown) return null;
   return (
     <Dialog
       open
