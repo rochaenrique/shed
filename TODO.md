@@ -123,6 +123,13 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 **The ask:** it is very useful and no edge is missing, and it looks good, but there is text and there are buttons everywhere: it isn't simple. Clean up the entire app.
 
+**Each thing said once** (user, 2 Jan 2027; later): "let's not have repetitive stuff in the UI. Let's only have things that indicate one thing at a time." First, two places:
+- **A task's panel, "When"** (`task-editor.tsx`). *Blocks* lists the days and times it is planned on, and *Ahead* shows the same days again as squares. *Window* ("1 Jan – 20 Jan") repeats *Starts* and *Due*, which are right above it. Proposed: one row for the days, the squares, with the times of the day that is pressed, and *Fix a block* there; and no *Window*: its only news, "planned to finish 18 Jan", goes beside *Due*. To decide: whether the times have to be seen without pressing anything. The same for an exam's work, where *Exam* and *Due* say nearly the same.
+- **The graph's panel:** the lines of text over it (how to link, the keys, what the lines mean) distract. They go behind an info button. Begun on the local branch `graph-info-button`: written and type checked; its browser and UI tests haven't been run, and it hasn't been looked at.
+- Then every other view, for the same thing said twice.
+
+**Done when:** no row of a task's panel can be worked out from another, nothing that is only said there is lost, and the graph has no text over it until it is asked for.
+
 - **Today** (looked at in the example plan, 1 Jan 2027): one row of a List day has eight buttons, and over the list are four buttons, a sort, two switches and a line of text; Review has up to 27 sections; the bar at the bottom says seven things at once. Every one of them has a command already, so taking a button off the screen takes nothing away from the keyboard.
 - **Rule that stays:** nothing is removed or hidden without asking, saying what is lost (AGENTS.md).
 - **How it could go:** one view at a time, the most used first: count what is on the screen, say for each thing *always*, *on hover or selection*, *in a menu*, or *only a command*; two sketches to choose from; build; a week of use; then the next view. Explanations move to hover, or show only the first times.
@@ -322,7 +329,7 @@ It can be opened at any time, for tomorrow too.
    - **The samaúma:** not the leaves (1), far too colourful. The flowers (3), the birds and lilies (5), and a very subtle low light (4) that comes and goes.
    - **The fig:** not the leaves (1), and not the figs (3), which look odd. The flowers in the forest (5), with more of them, as they are barely noticeable now; and a very light mist (4), only near the tree, that comes and goes. Nothing more.
    - **Done when:** each drawing shows its project's colour as above, in all eight colours and in a reddish one; the day's picture, which has no project, keeps its own colours; and no drawing costs more than before.
-   - **To decide:** whether the sundial's other styles (2, 4, 5) are used as well, for example a different one for each project (proposed: start with 1 and 3 only); new sketches of the man and the fig to look at first, as what was picked isn't drawn yet (proposed: yes).
+   - **Agreed** (user, 2 Jan 2027): the sundial starts with 1 and 3 only, and there are new sketches of the man and the fig to look at before they are built.
 7. **A setting to keep the picture still** (user, 2 Jan 2027; later). The car and the person in its garage keep moving while nothing happens, at about 14% of one core for as long as they are seen; the drawings already stand still (under 1%). The user likes the car moving, so that stays the default. To build: one setting for the whole app, off at first, that freezes the picture while it rests; with a palette command. **Done when** with it on, the car at rest takes under 1% of one core and still plays its steps and its end.
 
 **When to build 1, 6 and 7** (user, 2 Jan 2027): not yet, as the drawings are heavy. First [how heavy the whole app is](#how-heavy-the-whole-app-is-user-2-jan-2027-after-the-regular-features).
@@ -458,10 +465,49 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **Devices list** in Sync settings (from the refs pieces: name, last seen) and removing one.
 - **Big first uploads:** a 25 MB plan sends thousands of versions; check the time and the size on the server, and consider trimming old versions (history pruning) before or after.
 - **The phone version lacks** what was built on 22 Dec: plan text that always loads back, days that don't run past their hours, `$`, repeating tasks that stop, Skip's new meaning. Port what matters.
-- **A phone UI from the panels** (user, 17 Dec 2026; question 8): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
+- **A phone UI from the panels:** a section of its own, below.
 - **App icons** (Tauri's defaults today; needs a design) and a **content security policy** (`csp: null` today; needs a try in the real desktop app).
 - **Shipping:** the first installer is out: [v0.1.0](https://github.com/rochaenrique/shed/releases/tag/v0.1.0), a pre-release for 64-bit Windows, built by hand, unsigned (23 Dec 2026); then [v0.1.1](https://github.com/rochaenrique/shed/releases/tag/v0.1.1) the same day, as it (the fast next row, and the plan that could fail to be made). Left: installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
+
+## The phone: a UI of its own from the desktop's (user, 2 Jan 2027; to start later, with the simpler UI)
+
+**The ask:** a phone UI that is more complete, made from the desktop app with parameters instead of an older UI ported by hand. For now only: **Today** (List days and Timeline days), **Focus** and **Tasks**. Everything larger and easier to press, the tabs above all. The web version is updated from the same code.
+
+**How it is today** (checked 2 Jan 2027): the live phone version is the `web` branch, from 25 Dec. On `main`, a window under 1024 px already shows one panel, with the layout's views as its tabs and no dragging (`narrow` in `planner.tsx` and `dock.tsx`). So the parameter exists; what is missing is a layout made for it, sizes for a finger, and the web's own account and sync parts brought together with `main`.
+
+**How panels work on it:**
+- **The default:** one panel. What you open becomes a tab in it, and nothing can be split. Large tab buttons.
+- **To try first:** two panels, split one way only, when a second thing is opened (a task beside the list). Try it at 360, 390 and 430 px wide and with the phone turned, side by side and one over the other: on a 390 px screen, side by side leaves 195 px each. If it is too small, there are no splits at all on a phone.
+- The desktop's dock takes this as parameters: which views there are, whether it can split and which way, and how large things are. The desktop stays as it is.
+
+**In steps:** 1. sketches of Today, Focus and Tasks at phone size, with one panel and with two, to pick from. 2. The parameters in the dock, and the larger sizes. 3. The three views, with what needs hover or a right click reached by a press. 4. `web` follows `main` again, looked at on a preview before it goes live.
+
+**Done when:** at 360 px wide nothing scrolls sideways in the three views; every button is at least 44 px to press; adding a task, doing it with the timer, marking it done and moving it need no keyboard, hover or right click; a plan synced from the desktop comes back unchanged; and the desktop's tests and pictures are as before.
+
+**To decide:** 1. What the other views do on a phone (Review, Calendar, Routine, the graph): left out at first (proposed), or opened as they are. 2. Whether the tabs are at the bottom, near the thumb (proposed), or on top. 3. Whether the drawings are on the phone: after [how heavy the whole app is](#how-heavy-the-whole-app-is-user-2-jan-2027-after-the-regular-features) (proposed).
+
+### In the app stores: how hard it is (researched 2 Jan 2027)
+
+**In short:** the code is the smaller part. Android is well within reach; the iPhone costs money every year, needs a Mac (rented is enough) and has a review that may say no. Both wait for the phone UI: a small desktop UI in a store app would be refused, or not used. Until then the web version can be put on the home screen and works offline.
+
+| Way | What it takes | What it costs |
+|---|---|---|
+| **The web app on the home screen** | Nothing new | Nothing |
+| **Android, the web app wrapped** ([Bubblewrap or PWABuilder](https://developers.google.com/codelabs/pwa-in-play)) | The least work: a package that opens the site, and one file on the site that says both are ours | The Play account |
+| **Android, with Tauri** (proposed) | The same UI inside the app. The desktop-only parts are left out of that build: the tray, global shortcuts, starting with Windows, the small windows, watching files. [Notifications can be scheduled](https://v2.tauri.app/plugin/notification/), on phones only | The Play account, a one-time 25 dollars |
+| **iPhone, with Tauri** (proposed, after Android) | As above, plus signing. Tauri needs [a Mac with Xcode](https://v2.tauri.app/distribute/app-store/); GitHub's Macs are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions) | 99 dollars a year |
+
+- **Google Play:** a personal account made after 13 Nov 2023 has to run [a closed test with 12 people for 14 days in a row](https://support.google.com/googleplay/android-developer/answer/14151465) before the app can be public. Finding the 12 is the hard part.
+- **Android without the store:** in Brazil, since 30 Sep 2026, an app has to come from [a verified developer](https://developer.android.com/developer-verification/guides) to install the usual way. A free account for personal use covers up to 20 devices: enough to try it for real before the store.
+- **The App Store's review:** Apple refuses what feels like [a website in an app](https://developer.apple.com/app-store/review/guidelines/) (4.2), and developers report it also for apps with some native parts. In shed's favour: it works offline, plans on the phone itself, and could have notifications and a widget. An app where accounts are made must let you [delete the account in it](https://developer.apple.com/support/offering-account-deletion-in-your-app): shed has that in Sync. Uploads have to be [built with Xcode 26 or later](https://developer.apple.com/news/upcoming-requirements/).
+- **What is different in a phone app:** the system stops a page in the background, so the timer's end has to be a notification set beforehand; the solver is the browser's one (HiGHS as WASM), whose speed on a real phone hasn't been measured; no Peek, capture window, plan files or MCP server.
+- **Needed for both:** a privacy policy, icons, store pictures, a test on a real phone.
+- **Not checked:** the 25 and 99 dollars on Google's and Apple's own pages; what the encrypted sync means for Apple's export questions.
+
+**In steps:** 1. the phone UI above. 2. An Android build from `src-tauri`, on the user's own phone. 3. Google Play, with the closed test. 4. The iPhone, first in TestFlight. **Done when** (step 2): shed is installed on a real phone, opens with no connection, plans, runs the timer and tells when it is over with the app closed.
+
+**To decide:** which phone the user has, which goes first; whether being in the stores is worth it, or an app for the user alone is enough (proposed: step 2 first, then decide).
 
 ## A landing page (user wish, 5 Dec 2026)
 
