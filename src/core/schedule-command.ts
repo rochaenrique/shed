@@ -1,6 +1,8 @@
 import { addDays, dateRange, weekdayIndex, type ISODate } from "./dates";
 import { parseDuration } from "./duration";
-import { originOf } from "./events";
+import { tripNamed, tripProblem, tripTime } from "./day-trips";
+import { originOf, placesOn, toClock } from "./events";
+import { homePlace } from "./places";
 import { eventOn, type ScheduleEdit } from "./schedule-edits";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
 import { readRelative, weekdayOf } from "./relative-date";
@@ -18,6 +20,7 @@ import { readRelative, weekdayOf } from "./relative-date";
  *   marker Jan 20 SO final   exam Jan 20 SO final
  *   Dec 12 19:00-23:00 Dinner           plan ends Jan 31     plan starts Dec 1
  *   move Big ride Sat to Sun            move IRM Dec 15 to Dec 16 10:00-12:00
+ *   leave uni at 18:00 Fri              leave home at 9:30 Fri      (that day's trips; today when no day is said)
  *
  * Dates: "Dec 8", "8 dic", "2026-12-08", "today", "tomorrow", a weekday (the
  * next one; Spanish too), "next friday", "in 3 days", "next week", and ranges "Dec 22 - Jan 7", "Dec 9-12",
@@ -255,7 +258,24 @@ function parseMoveDay(line: string, input: PlanInput, today: ISODate): CommandRe
   return { ok: true, edits: [{ kind: "day", eventId: ev.id, date: from, to: date, ...(tr && { start: tr.start, end: tr.end }) }] };
 }
 
+/** "leave uni at 18:00 Fri", "leave at 18", "leave home at 9:30 tomorrow", "set off at 9:30": when that day's trip is. */
+function parseTripTime(line: string, input: PlanInput, today: ISODate): CommandResult | null {
+  const m = line.trim().match(/^(?:(leave|leaving)(?:\s+(?!at\s)(.+?))?|set(?:ting)?\s+off)\s+at\s+(\d{1,2}(?::?\d{2})?)(?:\s+(?:on\s+)?(.+))?$/i);
+  if (!m) return null;
+  const minute = tripTime(m[3]);
+  if (minute === null) return { ok: false, error: `Can't read the time “${m[3]}”: try “leave uni at 18:00”.` };
+  const dates = m[4] ? readDates(m[4].split(/\s+/), today) : { from: today, to: today };
+  if (!dates || dates.from !== dates.to) return { ok: false, error: `Can't read the day “${m[4]}”: try “Fri”, “tomorrow” or “Dec 14”.` };
+  const t = tripNamed(input, dates.from, m[1] ? m[2] : homePlace(placesOn(input, dates.from)));
+  if (typeof t === "string") return { ok: false, error: t };
+  const problem = tripProblem(input, dates.from, t, minute);
+  if (problem) return { ok: false, error: problem };
+  return { ok: true, edits: [{ kind: "trip", eventId: t.eventId, date: dates.from, [t.field]: minute === t.usual ? null : toClock(minute) }] };
+}
+
 function parseLine(line: string, input: PlanInput, today: ISODate): CommandResult {
+  const trip = parseTripTime(line, input, today);
+  if (trip) return trip;
   const wd = parseWorkDuring(line, input, today);
   if (wd) return wd;
   const mv = parseMoveDay(line, input, today);

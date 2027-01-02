@@ -21,6 +21,8 @@ import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
 import { eventLit, parseEventQuery, runEventQuery } from "@/core/event-query";
+import { tripProblem, tripTime } from "@/core/day-trips";
+import { dayTrips } from "./day-trip";
 import { hitMeta } from "./event-hits";
 import { findSettings } from "./settings";
 import { countsFromDone, setFromDone } from "@/core/reminders";
@@ -793,6 +795,20 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
     out.push(act("move", `Move it to ${range[0]}–${range[1]}, ${when} only`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "one" }), { stay: true }));
     if (!e.date) out.push(act("hours", `Change its hours to ${range[0]}–${range[1]}, every ${WEEKDAY_SHORT[weekdayIndex(date)]} from ${formatShort(date)}`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "following" }), { stay: true }));
   }
+  // "leave 18:00", "set off 7": that day's trips around it
+  const theDay = dayTrips(inputs, date);
+  const trips = [...theDay.at.values()].filter((x) => x.eventId === e.id);
+  const tripTyped = t.match(/^(leave|stay\s+until|set\s+off)\s+(?:at\s+)?(\d{1,2}(?::?\d{2})?)$/i);
+  if (tripTyped) {
+    const field = /^set/i.test(tripTyped[1]) ? "setOff" : "leave";
+    const trip = trips.find((x) => x.field === field);
+    const minute = tripTime(tripTyped[2]);
+    if (trip && minute !== null) {
+      const problem = tripProblem(inputs, date, trip, minute);
+      const label = `${field === "leave" ? `Leave ${trip.from}` : `Set off for ${trip.to}`} at ${toClock(minute)}, ${when} only`;
+      out.push(problem ? act("trip", label, () => ctx.say(problem), { meta: problem }) : act("trip", label, apply({ kind: "trip", eventId: e.id, date, [field]: minute === trip.usual ? null : toClock(minute) }), { stay: true }));
+    }
+  }
   const amt = t.match(/^(\d+)\s*(%|m|min|h)$/i);
   if (amt) {
     const n = Number(amt[1]);
@@ -831,6 +847,14 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   list.push(act("move-hint", `Move it, ${when} only`, () => ctx.say("Type its new time, like 10-12 or 10:30-12:00."), { meta: "type its new time, like 10-12" }));
   list.push(act("day-hint", `Move it to another day, ${when} only`, () => ctx.say("Type its new day, like sun, tomorrow or Dec 14 (and a time after it, like sun 10-12)."), { meta: "type its new day, like sun" }));
   list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
+  for (const x of trips)
+    list.push(
+      x.field === "leave"
+        ? act("trip-leave", `Leave ${x.from} at…, ${when} only`, () => ctx.say("Type when you leave, like leave 18:00."), { meta: `now ${toClock(x.at)}; type leave 18:00` })
+        : act("trip-off", `Set off for it at…, ${when} only`, () => ctx.say("Type when you set off, like set off 8:30."), { meta: `now ${toClock(x.at)}; type set off ${toClock(Math.max(0, x.at - 30))}` }),
+    );
+  const between = theDay.between.get(e.id);
+  if (between) list.push(act("trip-home", `${between.on ? "Stay out after it" : "Go home after it, and back out"}, ${when}`, apply({ kind: "trip", eventId: e.id, date, home: !between.on }), { stay: true, meta: `home ${toClock(between.from)}–${toClock(between.to)}` }));
   if (hasListDays(inputs))
     list.push(act("takes", eventTakesOf(e) === "none" ? "On List days: takes what of it is in your work hours" : "On List days: takes nothing", setTakes(eventTakesOf(e) === "none" ? "usual" : "none", false), { stay: true, meta: "or type how much, like 30m" }));
   if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));

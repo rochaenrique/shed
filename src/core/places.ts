@@ -165,6 +165,17 @@ export interface Located {
   /** part of an event across days: you were already there when the day began / are still there when it ends */
   fromBefore?: boolean;
   goesOn?: boolean;
+  /** the event it is, for its commutes to say so; none for a task at a set time */
+  eventId?: string;
+  /** its trips, as chosen for that day (EventChange.setOff, leave, homeAfter) */
+  trip?: Trip;
+}
+
+/** Minutes since midnight: when you set off for it, until when you stay there, and home after it even with more away later. */
+export interface Trip {
+  setOff?: number;
+  leave?: number;
+  home?: boolean;
 }
 
 export interface Commute {
@@ -172,6 +183,9 @@ export interface Commute {
   end: number;
   from: string;
   to: string;
+  /** the event it goes to, and the one it leaves (none when it's from home) */
+  toEvent?: string;
+  fromEvent?: string;
   /** not enough time between the two: the commute overlaps what's before or after it */
   conflict?: { gap: number; minutes: number };
 }
@@ -179,7 +193,9 @@ export interface Commute {
 /**
  * The day's commutes for things at places, in time order. Unlocated things
  * don't change where you are. Unknown travel times count as 0 and are
- * listed in `unknown` (pairs "a|b").
+ * listed in `unknown` (pairs "a|b"). A thing's `trip` sets off for it earlier,
+ * stays there until later, or goes home after it; one that can't be (leaving
+ * before it ends, setting off after just in time) counts as not said.
  */
 export function commutesFor(input: Where, items: Located[]): { commutes: Commute[]; unknown: string[] } {
   const home = homePlace(input);
@@ -189,6 +205,10 @@ export function commutesFor(input: Where, items: Located[]): { commutes: Commute
   const list = [...items].sort((a, b) => a.start - b.start);
   let cur = home;
   let prevEnd: number | null = null;
+  // the event that keeps you where you are until `prevEnd`
+  let from: string | undefined;
+  const until = (it: Located) => Math.max(it.end, it.trip?.leave ?? 0);
+  const ends = (to?: string) => ({ ...(from !== undefined && { fromEvent: from }), ...(to !== undefined && { toEvent: to }) });
   const go = (to: string): number => {
     const m = travelMinutes(input, cur, to);
     if (m === undefined) {
@@ -198,31 +218,49 @@ export function commutesFor(input: Where, items: Located[]): { commutes: Commute
     }
     return m;
   };
+  // home after it, with more away later: only once nothing else keeps you there
+  let homeNext = false;
+  const goHome = () => {
+    homeNext = false;
+    if (norm(cur) === norm(home) || prevEnd === null) return;
+    const m = go(home);
+    if (m > 0) commutes.push({ start: prevEnd, end: Math.min(24 * 60, prevEnd + m), from: cur, to: home, ...ends() });
+    cur = home;
+    prevEnd += m;
+    from = undefined;
+  };
   for (const it of list) {
     if (it.fromBefore && prevEnd === null) cur = it.place;
+    if (homeNext && prevEnd !== null && it.start >= prevEnd) goHome();
     if (norm(it.place) === norm(cur)) {
-      prevEnd = Math.max(prevEnd ?? it.end, it.end);
+      if (prevEnd === null || until(it) >= prevEnd) from = it.eventId;
+      prevEnd = Math.max(prevEnd ?? 0, until(it));
+      homeNext ||= !!it.trip?.home;
       continue;
     }
     const m = go(it.place);
     if (m > 0) {
       if (norm(cur) === norm(home) || prevEnd === null) {
-        // leaving home: arrive just in time
-        const start = it.start - m;
+        // leaving home: arrive just in time, or set off when that day's trip says, and be there from then
+        const off = it.trip?.setOff;
+        const early = off !== undefined && off < it.start - m && off >= (prevEnd ?? 0);
+        const start = early ? off : it.start - m;
         const gap = prevEnd === null ? Infinity : it.start - prevEnd;
-        commutes.push({ start: Math.max(0, start), end: it.start, from: cur, to: it.place, ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
+        commutes.push({ start: Math.max(0, start), end: start + m, from: cur, to: it.place, ...(it.eventId !== undefined && { toEvent: it.eventId }), ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
       } else {
         // leaving somewhere else: right away
         const gap = it.start - prevEnd;
-        commutes.push({ start: prevEnd, end: prevEnd + m, from: cur, to: it.place, ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
+        commutes.push({ start: prevEnd, end: prevEnd + m, from: cur, to: it.place, ...ends(it.eventId), ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
       }
     }
     cur = it.place;
-    prevEnd = it.end;
+    prevEnd = until(it);
+    from = it.eventId;
+    homeNext = !!it.trip?.home;
   }
   if (norm(cur) !== norm(home) && prevEnd !== null && !list.some((it) => it.goesOn)) {
     const m = go(home);
-    if (m > 0) commutes.push({ start: prevEnd, end: Math.min(24 * 60, prevEnd + m), from: cur, to: home });
+    if (m > 0) commutes.push({ start: prevEnd, end: Math.min(24 * 60, prevEnd + m), from: cur, to: home, ...ends() });
   }
   return { commutes, unknown };
 }

@@ -1,3 +1,4 @@
+import { eventChangesToText } from "@/core/events-text";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { findEvents } from "@/core/event-query";
 import { usualTime } from "@/core/events";
@@ -87,7 +88,7 @@ export function changeRows(q: string, inputs: PlanInput): SetupRow<EventChange>[
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((c) => {
       const ev = eventById.get(c.eventId);
-      const what = c.cancel ? "cancelled" : c.title !== undefined || c.category !== undefined ? `→ ${c.title ?? ""}` : `${c.start ?? ""}–${c.end ?? ""}`;
+      const what = c.cancel ? "cancelled" : c.title !== undefined || c.category !== undefined ? `→ ${c.title ?? ""}` : c.start || c.end ? `${c.start ?? ev?.start ?? ""}–${c.end ?? ev?.end ?? ""}` : ev ? eventChangesToText([c], [ev]).replace(/^.*?: /, "") : "";
       return { key: c.id, title: `${ev?.title ?? "?"} ${what}`, meta: formatShort(c.date), item: c };
     })
     .filter((r) => hasWords(q, r.title, r.meta, "change"));

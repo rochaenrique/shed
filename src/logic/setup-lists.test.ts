@@ -51,7 +51,7 @@ describe("the Setup lists", () => {
     expect(said(markerRows("", p))).toEqual(["Grades | other · Feb 1 10:00"]);
     // the marker's own reminder is with the marker
     expect(said(reminderRows("", p))).toEqual(["(a removed task) | 7, 1 days before its deadline"]);
-    expect(said(changeRows("", p))).toEqual(["? cancelled | Jan 14", "Lab 10:00– | Jan 21"]);
+    expect(said(changeRows("", p))).toEqual(["? cancelled | Jan 14", "Lab 10:00–11:00 | Jan 21"]);
     expect(said(holidayRows("sport", p))).toEqual(["Holiday (no class, sport) | Feb 15 – Feb 16"]);
     expect(said(knownRows("", p))).toEqual(["Change | off · Jan 30"]);
     expect(markerRows("holiday", p)).toEqual([]);

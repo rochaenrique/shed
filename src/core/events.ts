@@ -1,7 +1,7 @@
 import { addDays, formatShort, inRange, toUTC, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { DEFAULT_ROUTINE, everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
 import { placedTasksOn } from "./set-time";
-import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, withHome, type Commute, type Located } from "./places";
+import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, withHome, type Commute, type Located, type Trip } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { CELL_HOURS, dayRanges } from "./week-grid";
 
@@ -36,7 +36,9 @@ export interface Occurrence {
   /** a flexible event with no free time within its range: it stays put, overlapping this (a title) */
   stuck?: string;
   /** a commute shed added between two places; `work`: minutes of it that are time to work (PlanInput.commuteWork) */
-  commute?: { from: string; to: string; work?: number };
+  commute?: { from: string; to: string; work?: number; /** the event it goes to, and the one it leaves (none from home) */ toEvent?: string; fromEvent?: string };
+  /** when you set off for it, until when you stay there and home in between, that day only (EventChange.setOff, leave, homeAfter) */
+  trip?: Trip;
   /** a routine meant for this place (home) that happens where you are instead: you can't get there and back */
   away?: string;
   /** in another place, this day only (EventChange.place) */
@@ -148,6 +150,8 @@ function partsOf(o: Occurrence, days: number, freeDay = 0): Occurrence[] {
   return Array.from({ length: last + 1 }, (_, part) => {
     const { freeFrom, freeShare, ...rest } = o;
     delete rest.freeMinutes;
+    // you set off for it on its first day, and leave it on its last
+    if (rest.trip) rest.trip = { ...(part === 0 && { setOff: rest.trip.setOff }), ...(part === last && { leave: rest.trip.leave, home: rest.trip.home }) };
     const p: Occurrence = { ...rest, date: addDays(o.date, part), start: part ? 0 : o.start, end: part === last ? span.end : DAY, before: part ? 0 : o.before, after: part === last ? o.after : 0, span: { ...span, part } };
     if (free >= 0 && part >= free && minutes !== 0) {
       p.freeFrom = part === free ? freeFrom! : 0;
@@ -255,6 +259,8 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
     after: e.after ?? 0,
   };
   if (ch?.place) o.place = ch.place;
+  const trip: Trip = { ...(ch?.setOff && { setOff: toMinutes(ch.setOff) }), ...(ch?.leave && { leave: toMinutes(ch.leave) }), ...(ch?.homeAfter && { home: true }) };
+  if (Object.keys(trip).length) o.trip = trip;
   if (ch?.free) o.freeFrom = toMinutes(ch.free);
   if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
   if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
@@ -367,7 +373,7 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     all,
     commutes: commutes.map((c) => {
       const work = Math.min(commuteWorkMinutes(input, c.from, c.to), c.end - c.start);
-      return { eventId: "", date, title: `Commute ${c.from} → ${c.to}`, category: "commute", start: c.start, end: c.end, before: 0, after: 0, commute: { from: c.from, to: c.to, ...(work > 0 && { work }) } };
+      return { eventId: "", date, title: `Commute ${c.from} → ${c.to}`, category: "commute", start: c.start, end: c.end, before: 0, after: 0, commute: { from: c.from, to: c.to, ...(work > 0 && { work }), ...(c.toEvent !== undefined && { toEvent: c.toEvent }), ...(c.fromEvent !== undefined && { fromEvent: c.fromEvent }) } };
     }),
     tight,
     unknown,
@@ -398,7 +404,7 @@ function arrangeDay(input: DayInput, live: Occurrence[], tasks: Located[] = []):
   const asLocated = (list: Occurrence[]): Located[] => [
     ...list.flatMap((o) => {
       const p = unreachable.has(o) ? undefined : placeOfOcc(o);
-      return p ? [{ start: o.start - o.before, end: o.end + o.after, place: p, title: o.title, ...(isTail(o) && { fromBefore: true }), ...(goesOn(o) && { goesOn: true }) }] : [];
+      return p ? [{ start: o.start - o.before, end: o.end + o.after, place: p, title: o.title, eventId: o.eventId, ...(o.trip && { trip: o.trip }), ...(isTail(o) && { fromBefore: true }), ...(goesOn(o) && { goesOn: true }) }] : [];
     }),
     ...tasks,
   ];

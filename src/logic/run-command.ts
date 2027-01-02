@@ -410,7 +410,7 @@ const layouts: Record<string, Run> = {
 };
 
 /** The commands with an id of their own… */
-const COMMAND: Record<string, Run> = { ...undoing, ...plan, ...settings, ...opening, ...lists, ...review, ...layouts, ...each(["today-from-now", "today-new-range", "today-log-time", "today-event"], onToday) };
+const COMMAND: Record<string, Run> = { ...undoing, ...plan, ...settings, ...opening, ...lists, ...review, ...layouts, ...each(["today-from-now", "today-new-range", "today-log-time", "today-event", "trip-leave", "trip-set-off", "trip-home"], onToday) };
 
 /** …and those that are many of a kind. */
 const KINDS: [prefix: string, run: Run][] = [

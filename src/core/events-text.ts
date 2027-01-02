@@ -343,7 +343,9 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       // "· work from 17:30": it still happens, but doesn't take your time from then on
       const amount = freeAmountText(c);
       const free = c.free ? `work from ${c.free}${c.freeDay ? `+${c.freeDay}` : ""}${amount ? ` at ${amount}` : ""}` : "";
-      const more = [c.place ? `in ${c.place}` : "", free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
+      // "· set off at 09:30 · leave at 18:00 · home after": the trips around it, that day
+      const trip = [c.setOff ? `set off at ${c.setOff}` : "", c.leave ? `leave at ${c.leave}` : "", c.homeAfter ? "home after" : ""];
+      const more = [c.place ? `in ${c.place}` : "", ...trip, free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
       return line && more ? `${line} · ${more}` : line || `${c.date} ${ref}: ${more}`;
     })
     .join("\n");
@@ -405,6 +407,16 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       } else if (fr[3]) c.freeMinutes = Math.max(5, Number(fr[3]));
       what = what.slice(0, fr.index).trim();
     }
+    // "… · set off at 09:30 · leave at 18:00 · home after": the trips around it, that day only
+    for (;;) {
+      const tr = what.match(/(?:^|\s*·\s*)(?:(set off|leave) at\s+([^\s·]+)|home after)$/i);
+      if (!tr) break;
+      const clock = tr[1] ? parseClockTime(tr[2]) : null;
+      if (tr[1] && !clock) return void errors.push(`${at}: "${tr[1].toLowerCase()} at" needs a time like 18:00.`);
+      if (!tr[1]) c.homeAfter = true;
+      else c[/^leave$/i.test(tr[1]) ? "leave" : "setOff"] = clock!;
+      what = what.slice(0, tr.index).trim();
+    }
     // "… · in TIT41": there that day only
     const pl = what.match(/(?:^|\s*·\s*)in\s+([^·]+)$/i);
     if (pl) {
@@ -418,8 +430,9 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       if (mv[1] !== c.date) c.day = mv[1];
       what = mv[2].trim();
     }
-    if (!what && (c.free || c.day || c.place || c.takes !== undefined)) {
-      // only freed
+    const trip = !!(c.setOff || c.leave || c.homeAfter);
+    if (!what && (c.free || c.day || c.place || trip || c.takes !== undefined)) {
+      // only freed, or only its trips
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
       const rep = what.match(/^replace(?:d)?\s+with\s+(.+?)(?:\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?(?:\+\d+)?))?$/i);
@@ -439,7 +452,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
         if (r.start !== ev.start) c.start = r.start;
         if (r.end !== ev.end) c.end = r.end;
       }
-      if (!rep && c.start === undefined && c.end === undefined && c.endDay === undefined && !c.free && !c.day && !c.place) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+      if (!rep && c.start === undefined && c.end === undefined && c.endDay === undefined && !c.free && !c.day && !c.place && !trip) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
     }
     if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
     out.push(c);

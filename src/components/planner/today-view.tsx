@@ -30,6 +30,7 @@ import { aroundNow, dayAgenda, endOf, finishedAndAccepted, hostRows, isPastDue, 
 import { checkIn, checkInPartly, checkInRow, needsMore, removeShown, withoutCheckins, withoutRowCheckin } from "@/logic/today-checkins";
 import { behindText, doItNow, movedHours, movedSince, refitOffer, replanFromNow, setTodayChanges, todayChanges, unfixDay, withRefit } from "@/logic/today-plan";
 import { aheadIn, behindToday, catchUp, dueInAWeek, earlierResults, hoursNow, overdueRows, settled, toBacklog, type DayResult } from "@/logic/catch-up";
+import { askTrip, betweenButton, dayTrips, setHomeBetween, tripButton, tripFor, tripNote } from "@/logic/day-trip";
 import { changeEventOn, type EventAction } from "@/logic/event-day";
 import { fromNowIndex, hourRange, inRange, pickedInto, rangeFromNow } from "@/logic/range-pick";
 import { useAsk } from "./ask";
@@ -445,7 +446,8 @@ export function TodayView({
       setLogging(true);
       requestAnimationFrame(() => document.querySelector('[aria-label="Log time"]')?.scrollIntoView({ block: "center" }));
     }
-    else if (!onPicked) {
+    // (a trip is on the day showing)
+    else if (!onPicked && !command.id.startsWith("trip-")) {
       if (date !== realToday) setDate(clamp(realToday));
       if (command.id === "today-from-now") setFromNowAsked(true);
     }
@@ -456,7 +458,7 @@ export function TodayView({
   }
   const ran = useRef(0);
   useEffect(() => {
-    if (!command || ran.current === command.n || !sched || (date !== realToday && !onPicked)) return;
+    if (!command || ran.current === command.n || !sched || (date !== realToday && !onPicked && !command.id.startsWith("trip-"))) return;
     if (isList && onList(command.id)) return;
     ran.current = command.n;
     onCommandDone?.();
@@ -464,6 +466,7 @@ export function TodayView({
       if (command.id !== "day-add" && command.id !== "day-have") time.say?.("This is for the list of a List day: make this day one first (Make it a List day…).");
       return;
     }
+    if (command.id.startsWith("trip-")) return onTripCommand(command.id);
     if (command.id === "today-event") {
       const e = rows.find((r) => r.kind === "event" && (!isToday || !r.past));
       if (e) openEventRow(e);
@@ -486,6 +489,23 @@ export function TodayView({
     else if (command.id === "block-longer") void time.by(r.workId, blockAt(r), 30);
     else if (command.id === "block-shorter") void time.by(r.workId, blockAt(r), -15);
   });
+
+  // that day's trips: when to leave, when to set off, home in between (each on the row of the commute or the event it's about)
+  const trips = useMemo(() => dayTrips(inputs, date), [inputs, date]);
+  const tripOn = { inputs, update, resolve, ask, date, today: realToday };
+  const betweenOf = (r: EventRow) => {
+    const b = r.past ? undefined : trips.between.get(r.event.eventId);
+    return b && { ...betweenButton(b), onPick: () => setHomeBetween(tripOn, b.eventId, !b.on) };
+  };
+  const onTripCommand = (id: string) => {
+    const marks = rows[marked]?.kind === "event" ? rows[marked].event : null;
+    if (id === "trip-home") {
+      const b = (marks && trips.between.get(marks.eventId)) ?? [...trips.between.values()].find((x) => !isToday || x.from > nowMin);
+      return b ? setHomeBetween(tripOn, b.eventId, !b.on) : time.say?.("No two events this day with time to go home in between.");
+    }
+    const t = tripFor(trips.at, id === "trip-leave" ? "leave" : "setOff", marks, isToday ? nowMin : null);
+    return t ? void askTrip(tripOn, t) : time.say?.(`No trip ${id === "trip-leave" ? "back" : "out"} ${isToday ? "left today" : "this day"}. Trips come from events at a place (Setup → Places).`);
+  };
 
   // where the keys enter the agenda: the selected task's row, else what's on now or next
   const startRow = rows[marked] ?? current ?? next;
@@ -536,6 +556,11 @@ export function TodayView({
           list={isList}
           takes={isList && r.kind === "event" ? takesFromList(inputs, date, r.event) : undefined}
           onEvent={r.kind === "event" ? eventActions(r) : undefined}
+          between={r.kind === "event" ? betweenOf(r) : undefined}
+          trip={(() => {
+            const t = r.kind === "event" && r.event.commute ? trips.at.get(r.start) : undefined;
+            return t && { ...tripButton(t), note: tripNote(t), onPick: r.past ? undefined : () => void askTrip(tripOn, t) };
+          })()}
           events={inputs.events}
           color={colorOf(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
@@ -1068,6 +1093,7 @@ export function TodayView({
             list={isList}
             takes={isList ? takesFromList(inputs, date, openedEvent.event) : undefined}
             onEvent={eventActions(openedEvent)}
+            between={betweenOf(openedEvent)}
             onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
             onClose={() => {
               setEventKey(null);
@@ -1530,10 +1556,22 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
   );
 }
 
+/** Home between this event and the next one away: offered, or to take back (logic/day-trip.ts). */
+interface Between {
+  label: string;
+  title: string;
+  onPick: () => void;
+}
+
 /** What can be done to an event's occurrence, this day only: the row's buttons, and Selection's. */
-function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List day: it takes some of its hours */ list?: boolean; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
+function EventActions({ row: r, list, between, onEvent }: { row: EventRow; /** on a List day: it takes some of its hours */ list?: boolean; between?: Between; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
   return (
     <>
+      {between && (
+        <Button size="xs" variant="ghost" title={between.title} onClick={between.onPick}>
+          {between.label}
+        </Button>
+      )}
       {list && !r.event.commute && (
         <Button size="xs" variant="ghost" title="How much of this List day's hours it takes: by itself, what of it falls in your work time" onClick={() => onEvent("takes")}>
           Takes…
@@ -1569,6 +1607,7 @@ function EventDetail({
   events,
   list,
   takes,
+  between,
   onEvent,
   onEdit,
   onClose,
@@ -1581,6 +1620,7 @@ function EventDetail({
   list?: boolean;
   /** minutes it takes from the List day */
   takes?: number;
+  between?: Between;
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   onEdit?: () => void;
   onClose: () => void;
@@ -1604,7 +1644,7 @@ function EventDetail({
       {list && <p className="text-xs text-muted-foreground">{takesLabel(takes) ?? "takes nothing of the day's hours"}</p>}
       {onEvent && (
         <div className="flex flex-wrap gap-1" role="toolbar" aria-label="This day only">
-          <EventActions row={r} list={list} onEvent={onEvent} />
+          <EventActions row={r} list={list} between={between} onEvent={onEvent} />
         </div>
       )}
       {onEdit && (
@@ -1662,6 +1702,9 @@ function AgendaItem(p: {
   /** minutes it takes from the List day */
   takes?: number;
   /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
+  between?: Between;
+  /** a commute: when it usually is, if that was changed, and the button to change it */
+  trip?: { label: string; title: string; note: string | null; onPick?: () => void };
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
   events: PlanInput["events"];
@@ -1768,8 +1811,18 @@ function AgendaItem(p: {
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
-              <EventActions row={r} list={p.list} onEvent={p.onEvent} />
+              <EventActions row={r} list={p.list} between={p.between} onEvent={p.onEvent} />
             </span>
+          )}
+          {p.trip?.note && (
+            <span className="text-xs text-sky-300" title="You chose when this trip is, this day only">
+              {p.trip.note}
+            </span>
+          )}
+          {p.trip?.onPick && (
+            <Button size="xs" variant="ghost" title={p.trip.title} onClick={p.trip.onPick}>
+              {p.trip.label}
+            </Button>
           )}
         </li>
       </>

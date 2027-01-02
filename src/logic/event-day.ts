@@ -40,10 +40,12 @@ export function busyDuringEvent(d: PlanInput, eventId: string, key: string) {
   dropEmpty(d, prev);
 }
 
-/** What happens to it that day, instead of any change it had. */
+/** What happens to it that day, instead of any change it had; the trips chosen for that day stay (day-trip.ts), unless it's cancelled. */
 export function setDayChange(d: PlanInput, eventId: string, key: string, patch: Partial<Change>) {
+  const was = patch.cancel ? undefined : changeOf(d, eventId, key);
+  const trips = { ...(was?.setOff && { setOff: was.setOff }), ...(was?.leave && { leave: was.leave }), ...(was?.homeAfter && { homeAfter: was.homeAfter }) };
   d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === key));
-  d.eventChanges.push({ id: uid(), eventId, date: key, ...patch });
+  d.eventChanges.push({ id: uid(), eventId, date: key, ...trips, ...patch });
 }
 
 /** One occurrence changed from Today, asking what has to be asked: cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */

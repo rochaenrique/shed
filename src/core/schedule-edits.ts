@@ -30,6 +30,8 @@ export type ScheduleEdit =
   | { kind: "replace"; eventId: string; date: ISODate; title: string; category: string; start: string; end: string }
   /** work during it from `from` (its start when unset), counting only a share or a length of it */
   | { kind: "free"; eventId: string; date: ISODate; from?: string; share?: number; minutes?: number }
+  /** that day's trips around it (day-trips.ts): when you set off for it or leave its place, home after it; null or false: as usual */
+  | { kind: "trip"; eventId: string; date: ISODate; setOff?: string | null; leave?: string | null; home?: boolean }
   /** another room or place: from this date on (this weekday), or that day only */
   | { kind: "place"; eventId: string; date: ISODate; place: string; scope?: Scope }
   /** no events of these categories over the dates */
@@ -89,6 +91,10 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return `Work during ${name} on ${day(e.date)}${e.from ? ` from ${e.from}` : ""}${e.minutes ? `, ${e.minutes}m of it` : e.share && e.share < 1 ? `, ${Math.round(e.share * 100)}% of it` : ""}`;
     case "replace":
       return `${name} on ${day(e.date)} becomes “${e.title}” (${e.category || "event"}) ${e.start}–${e.end}`;
+    case "trip":
+      if (e.home !== undefined) return e.home ? `Home after ${name} on ${day(e.date)}, and back out later` : `No going home after ${name} on ${day(e.date)}`;
+      if (e.setOff !== undefined) return e.setOff ? `Set off for ${name} at ${e.setOff} on ${day(e.date)}` : `Set off for ${name} just in time on ${day(e.date)}`;
+      return e.leave ? `Leave at ${e.leave} after ${name} on ${day(e.date)}` : `Leave right after ${name} on ${day(e.date)}`;
     case "place":
       return `${name} in ${e.place} ${e.scope === "one" ? `on ${day(e.date)}` : every(e.date)}`;
     case "holiday":
@@ -251,6 +257,21 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       setChange(d, ev.id, at!, { freeDay: later || undefined, free: e.from ?? (later ? "00:00" : ev.start), freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
       return;
     }
+    case "trip":
+      if (!ev) return;
+      setChange(
+        d,
+        ev.id,
+        at!,
+        {
+          ...(e.setOff !== undefined && { setOff: e.setOff ?? undefined }),
+          ...(e.leave !== undefined && { leave: e.leave ?? undefined }),
+          ...(e.home !== undefined && { homeAfter: e.home || undefined }),
+        },
+        newId,
+      );
+      prune(d, ev.id, at!);
+      return;
     case "replace":
       if (!ev) return;
       setChange(d, ev.id, at!, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end, endDay: ev.endDay && e.end > e.start ? 0 : undefined }, newId);

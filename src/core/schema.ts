@@ -203,6 +203,14 @@ export const EventChangeSchema = z.object({
   takes: z.union([z.enum(["all", "none"]), z.number().int().min(1).max(24 * 60)]).optional(),
   /** `free` is on a later day of an event across days: this many days after it starts */
   freeDay: z.number().int().min(1).max(14).optional(),
+  /**
+   * The trips around it, that day only (events.ts `trip`, places.ts `commutesFor`): when you set off for it, if
+   * earlier than just in time; until when you stay at its place after it; and home in between, when there's
+   * more away from home later that day. What can't be (leaving before it ends) changes nothing.
+   */
+  setOff: clockTime.optional(),
+  leave: clockTime.optional(),
+  homeAfter: z.literal(true).optional(),
 });
 
 /** A typical week: work window hours per weekday (Monday first), an optional grid, work hours. As in `capacity`. */
