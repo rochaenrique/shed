@@ -82,6 +82,22 @@ The proposals, in the same way:
 
 **What you give up:** "This block" as a box of its own; the word under each button says it instead. And the explaining text inside the panel goes to hover ("never what gets cut first").
 
+### Five looks for it
+
+You said: B is better, but not that UI exactly; the one the app has now is more alive. So B's order and fixed places, with the lively pieces back: **[sketches/selected-view.html](sketches/selected-view.html)**. Each look for a task, an event, a reminder, a marker and a project, in each state; "Side by side" puts all six next to the panel of today.
+
+What makes today's panel alive, and is kept in all six: the choices stay in sight with the chosen one lit; amounts are drawn (sliders, the pace chart) instead of written; the project's solid colour on near-black; the box around now, in green; the red line of now.
+
+1. **The panel, in order.** What you have now, in B's blocks. The safest, and the closest to what you know.
+2. **The cockpit.** A large ring you pull to say how far it is, light in the project's colour, and tiles with a small picture in each. The most exciting, and the longest.
+3. **The week.** Its time is the picture: drag its blocks on a small week, with the hours you like and the deadline drawn in. Repeats what Week shows when the two are side by side.
+4. **In words.** Sentences whose coloured words are pressed to change. The shortest and calmest; the other choices show only after a press.
+5. **The path.** From what it waits for, through now, to what waits for it, each setting where in time it acts. The newest idea; Due is far down.
+
+In all: Start, Done, Partly, Skip, Time and ⋯ keep their places, with the word under them; measured, nothing moves between the states of one thing, at 360, 460 and 900 px. The sketch leaves out some rarer rows of the table below (Only while, Sitting, Status).
+
+**Recommended: 6, The mix**, first in the sketch: the head of 2, made low, on the rows of 1, with the day squares, the pace curve and the small graph of 2. Alive where you look and pull, and in order where you read and change; a quarter shorter than 2.
+
 ### Where each control goes
 
 | Today | There |
@@ -129,14 +145,23 @@ The proposals, in the same way:
 | **To decide** | now | Behind and overdue · Pick a time · Inbox · Backlog · Going stale · Not planned: after the plan ends · What holds work up |
 | **Ahead** | from today | Coming up · Where the hours ahead go · Pace · Room before deadlines · What if I take it off? · If events gave way · When there is time ahead · Where more time could come from |
 | **How it went** | the dates you choose | Summary · Where my time went · How much of the plan was kept · By routine · Planned vs done, by area · Done · Checklist |
-| **Habits** | the last 8 weeks | When the work happens · How the routine holds · What gets done, and what gets skipped · Estimates and pace · Keeping the plan up |
+| **Habits** | the last 8 weeks, with the dates you choose beside them | When the work happens · How the routine holds · What gets done, and what gets skipped · Estimates and pace · Keeping the plan up |
 
 Accept the plan goes to Ahead. Finding goes through all four, as now. Today's and the week's previews are on top of Review, and the line in Today opens them.
 
-- **A. One page and an outline.** Everything is on one page; the outline beside it marks where you are. In a narrow panel the outline goes and the line on top stays.
-- **B. Overview, then a part.** First the preview and a card for each part with its answer ("1 overdue, 2 to sort"). A card opens the part; the other three are one press away.
+**What you said** (1 January 2027): one page (A) over an overview (B), but no sidebar that feels like a wiki: it is only there to find things. And the parts as hard as B's cards. Habits shows both the 8 weeks and the chosen dates.
 
-**Recommended: B.** It answers most visits without scrolling, and a part is short enough to know where you are. It costs one press to get to a section; finding and the commands go straight there.
+Five layouts of that page, with the same content, to compare one by one or side by side: [sketches/review.html](sketches/review.html). `/` finds a part, a section or a task in all of them.
+
+| Layout | The parts | How you find things and know where you are |
+|---|---|---|
+| **1. Edge** | Four cards with a tinted head | A small mark for each section at the right edge; they open as names when you point at them |
+| **2. Bar** | A coloured line and a large name, the sections as tiles in two columns | Four pieces on top that fill as you go down; each opens its sections |
+| **3. Stack** | Four coloured headers that never leave: passed ones pile up on top, the others wait at the bottom | The headers themselves, each with its answer; the one you read is lit. Each folds |
+| **4. Front page** | Each begins with its answer as a headline | One line on top says where you are; pressed, it is the outline and the search |
+| **5. Board** | Blocks of different width, side by side | A tiny plan of the four blocks shows what is in sight, and opens |
+
+**Recommended: 3.** The four answers are always in sight, which is what B was good at, on one page as A, and there is no extra thing to find your way with. It costs four lines of height (152 px), the most of the five in a low panel.
 
 ## C. Today
 
@@ -149,9 +174,9 @@ Accept the plan goes to Ahead. Finding goes through all four, as now. Today's an
 
 ## Questions
 
-1. One view for everything: A or B? (recommended: B)
-2. Is **Done** the block when one is picked and the whole task when not, with the word under it saying which? (recommended: yes; *Finish the task* is always at Status)
-3. Review: A or B? (recommended: B)
-4. May Habits look at the last 8 weeks by itself, whatever dates are chosen? (recommended: yes, one week is too little to say a habit from; you can choose others)
-5. The strip and the "now, next" box under a Timeline day: keep, or leave out? (recommended: leave them out of Today, as the rows say the same; the strip is the only place to drag a block's end with the whole day in sight, so that would be lost there. It stays in the Week)
-6. What first? (recommended: the one view for everything, as it bothers you the most; then Review, which the previews wait for; then Today)
+1. The selected view: which of the six looks? (recommended: 6, The mix)
+2. Decided: yes. **Done** is the block when one is picked and the whole task when not, with the word under it saying which; *Finish the task* is always at Status.
+3. Review: which of the five layouts? (recommended: 3, Stack)
+4. Decided: both. Habits show the last 8 weeks and the chosen dates.
+5. On a Timeline day, under the list in Today, there is a box that says "Now … / Next …", and a thin bar of the whole day. Should they stay? (recommended: no. The list above says the same. What you'd lose: the bar is the only place to drag the end of a block with the whole day in sight. The Week keeps its own)
+6. Decided, the order: the selected view, then Review, then Today.

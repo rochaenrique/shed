@@ -7,8 +7,8 @@
 <style>
   :root { color-scheme: dark; } * { box-sizing: border-box; }
   body { margin: 0 auto; padding: 16px; max-width: 1400px; background: #0c1013; color: #d8dee2; font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; }
-  canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; }
+  main { max-width: 860px; margin: 0 auto; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; touch-action: none; user-select: none; }
   h2 { font-size: 16px; margin: 8px 0 2px; } p { margin: 0; max-width: 64ch; color: #9aa5ac; }
   .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #0c1013; }
   input[type=range] { flex: 1; min-width: 200px; accent-color: #e0a02f; } output { min-width: 15ch; font-variant-numeric: tabular-nums; }
@@ -18,7 +18,7 @@
 </head>
 <body>
 <div class="bar"><label for="t">Worked</label><input id="t" type="range" min="0" max="100" step="0.1" value="20" /><output id="o" for="t"></output><button type="button" id="play" aria-pressed="false">Play</button></div>
-<main></main>
+<main><figure><canvas width="1000" height="1000" role="img" aria-label="The moon over the lake"></canvas><figcaption><strong>The moon over the lake</strong><span>The lit part of the moon is what’s left. The one in the boat has a night of their own. Touch the water, pull the boat, sweep the sky for wind, brush the reeds: it all settles again, and the time doesn’t change.</span></figcaption></figure></main>
 <script>
 // The moon picked from clocks-and-tree-proposals.html (TODO, "Progress animations"), moving. Drawn in code, no library, nothing loaded.
 const TAU = Math.PI * 2, mix = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -62,11 +62,11 @@ function limb(pts, w) {
   return [...L, ...R.reverse()];
 }
 
-// ---- what doesn't change is drawn once
+// ---- what doesn't change is drawn once, with a margin of 50 all around for when you look aside
 const kept = {};
 function still(key, draw) {
-  if (!kept[key]) { const c = document.createElement("canvas"), was = g; c.width = c.height = 1000; g = c.getContext("2d"); g.scale(1000 / 700, 1000 / 700); draw(); g = was; kept[key] = c; }
-  g.drawImage(kept[key], 0, 0, 700, 700);
+  if (!kept[key]) { const c = document.createElement("canvas"), was = g; c.width = c.height = 1144; g = c.getContext("2d"); g.scale(1.43, 1.43); g.translate(50, 50); draw(); g = was; kept[key] = c; }
+  g.drawImage(kept[key], -50, -50, 800, 800);
 }
 const grad = (x0, y0, x1, y1, ...stops) => { const s = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([k, c]) => s.addColorStop(k, c)); return s; };
 const glow = (x, y, r, c, a = 1) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${c},${a})`); s.addColorStop(0.35, `rgba(${c},${a * 0.35})`); s.addColorStop(1, `rgba(${c},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
@@ -93,10 +93,10 @@ const plates = {};
 function moonPlate(key, light, { ink = [222, 216, 198], dark = [13, 17, 24], earth = 0.07, lines = 0.62, step = 3.7, shade = null } = {}) {
   const { H, A } = moonGround(), N = MOON, p = (plates[key] ??= Object.assign(document.createElement("canvas"), { width: N, height: N })), x2 = p.getContext("2d"), img = x2.createImageData(N, N), d = img.data, L = [Math.sin(light) * 0.97, -Math.sin(light) * 0.24, Math.cos(light)];
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const u = (x / N) * 2 - 1, v = (y / N) * 2 - 1, r2 = u * u + v * v; if (r2 >= 0.985) continue; const i = y * N + x, z = Math.sqrt(1 - r2), bx = (H[i + 1] - H[i - 1]) * 0.24, by = (H[i + N] - H[i - N]) * 0.24, lam = (u - bx) * L[0] + (v - by) * L[1] + z * L[2];
-    let b = clamp(A[i], 0, 1.15) * Math.pow(clamp(lam * 1.5 + 0.02), 0.72) * (0.8 + 0.2 * z), c = ink; const e = earth * A[i]; if (shade) { const s = shade(u, v); b *= s.k; c = s.c ?? ink; b += s.glow ? A[i] * s.glow * (0.55 + 0.45 * z) : 0; } b = Math.max(b, e);
+    let b = clamp(A[i], 0, 1.15) * Math.pow(clamp(lam * 1.5 + 0.02), 0.72) * (0.8 + 0.2 * z), c = ink; const e = earth * A[i]; if (shade) { const s = shade(u, v); b *= s.k; c = s.c ?? ink; b += s.glow ? A[i] * s.glow * (0.55 + 0.45 * z) : 0; } const shine = e > b ? 1 - b / e : 0; b = Math.max(b, e); if (shine > 0) c = [mix(c[0], 132, shine), mix(c[1], 172, shine), mix(c[2], 210, shine)];
     // cut in lines that bend with the ball: thick where it's light
     const wave = (v * N * 0.5 + u * u * 16 + Math.sin(u * 5 + v * 3) * 1.6) / step, f = Math.abs((wave % 1 + 1) % 1 - 0.5) * 2, cut = clamp((Math.pow(b, 0.8) * 1.12 - f) * 3.2 + 0.5), m = clamp(mix(b, cut * (0.35 + 0.65 * b), lines)), k = i * 4, edge = clamp((0.985 - r2) * 90); for (let j = 0; j < 3; j++) d[k + j] = mix(dark[j], c[j], m); d[k + 3] = 255 * edge; }
-  x2.putImageData(img, 0, 0); return p;
+  x2.putImageData(img, 0, 0); plates.data = d; return p;
 }
 const stars = (n, s, top = 700, a = 1) => { seed(s); for (let i = 0; i < n; i++) { const v = rnd(); g.globalAlpha = a * (0.15 + rnd() * 0.65); g.fillStyle = v < 0.2 ? "#ffdcb0" : v < 0.5 ? "#bcd3f5" : "#fff"; g.beginPath(); g.arc(rnd() * 700, rnd() * top, 0.4 + Math.pow(rnd(), 4) * 1.7, 0, TAU); g.fill(); } g.globalAlpha = 1; };
 const pine = (x, y, h, c) => { const p = [[x, y - h]]; for (let i = 1; i <= 7; i++) { const w = h * 0.045 * i + off(h * 0.02); p.push([x + w, y - h + (i * h) / 7.6], [x + w * 0.45, y - h + (i * h) / 7.6 - 2]); } const l = p.slice(1).map(([a, b]) => [2 * x - a + off(2), b]).reverse(); fill([...p, ...l], c); };
@@ -108,121 +108,225 @@ const WAY = [
   [0.47, 590, 588, 1, "row", 1], [0.545, 600, 590, 1, "sit", 1], [0.56, 596, 587, -1, "sit", 1], [0.625, 452, 524, -1, "row", 1], [0.675, 352, 486, -1, "row", 0], [0.765, 170, 484, 1, "row", 0], [0.81, 212, 508, 1, "row", 1], [0.835, 224, 514, 1, "sit", 1], [0.925, 214, 522, 1, "fish", 1], [0.94, 212, 524, -1, "sit", 1], [0.965, 166, 548, -1, "row", 1], [1.00, 158, 552, -1, "look", 1]];
 function him(t) {
   const i = clamp(WAY.findIndex((p) => p[0] >= t), 1, WAY.length - 1), a = WAY[i - 1], b = WAY[i], u = clamp((t - a[0]) / (b[0] - a[0])), e = u * u * (3 - 2 * u);
-  return { x: mix(a[1], b[1], e) + Math.sin(t * 61) * 4, y: mix(a[2], b[2], e) + Math.sin(t * 47 + 1) * 2, bow: mix(a[3], b[3], e), act: b[4], seen: mix(a[5], b[5], e), k: soft(u, 0, 0.12) * soft(1 - u, 0, 0.12) };
+  return { x: mix(a[1], b[1], e) + Math.sin(t * 61) * 4, y: mix(a[2], b[2], e) + Math.sin(t * 47 + 1) * 2, bow: b[3], act: b[4], seen: mix(a[5], b[5], e) };
 }
 const sheetOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const on = (c, draw) => { const was = g; g = c.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, c.width, c.height); draw(); g = was; };
-const WOOD = "#c8b48e", COLD = "#9db6cc", WARM = "#e7ab5c", DARK = "#05080b";
+const WOOD = "#c8b48e", COLD = "#9db6cc", WARM = "#e7ab5c";
 const shape = (p, c, edge = WOOD, a = 0.6, w = 1) => { fill(p, c); line([...p, p[0]], w, edge, a, 1); };
 
-/** The boat and the man, the bow to the right, the water at 0. `w`: seconds of its own; `k`: how far he is into what he does. */
-function boat(act, k, w, left) {
+// ---- what the pointer does. None of it touches the progress, and all of it settles again
+const EYE = { x: 0, y: 0, tx: 0, ty: 0 };
+/** How far a layer moves when you look around: far things hardly, near ones more. */
+const near = (d, draw) => { g.save(); g.translate(-EYE.x * d, -EYE.y * d * 0.4); draw(); g.restore(); };
+const depth = (y) => mix(13, 28, clamp((y - 452) / 250)), slide = (y) => -EYE.x * depth(y), lift = (y) => -EYE.y * depth(y) * 0.4;
+
+/** The water as a sheet of heights that swing: a cell is 4 wide and 2.5 deep, and far away the waves are slower and flatter. */
+const GX = 200, GY = 100, HI = new Float32Array(GX * GY), VE = new Float32Array(GX * GY); let stir = 0;
+function dip(x, y, r, f) {
+  const cx = (x + 50) / 4, cy = (y - 456) / 2.5, k = 0.5 + 0.5 * clamp(cy / GY), rx = r * k, ry = r * k * 0.62; if (cy < 1 || cy > GY + 2) return; stir = Math.max(stir, Math.abs(f));
+  for (let j = Math.max(1, Math.floor(cy - ry * 2.5)); j < Math.min(GY - 1, cy + ry * 2.5); j++) for (let i = Math.max(1, Math.floor(cx - rx * 2.5)); i < Math.min(GX - 1, cx + rx * 2.5); i++) VE[j * GX + i] += f * Math.exp(-(((i - cx) / rx) ** 2) - ((j - cy) / ry) ** 2);
+}
+function swing() {
+  let most = 0;
+  for (let j = 1; j < GY - 1; j++) { const c = 0.3 + 0.7 * (j / GY), ax = 0.21 * c, ay = 0.085 * c, side = Math.min(1, j / 6, (GY - 1 - j) / 6); for (let i = 1, n = j * GX + 1; i < GX - 1; i++, n++) { const h = HI[n]; VE[n] = (VE[n] + ax * (HI[n - 1] + HI[n + 1] - 2 * h) + ay * (HI[n - GX] + HI[n + GX] - 2 * h)) * (0.964 + 0.022 * Math.sqrt(j / GY) - 0.1 * (1 - Math.min(side, i / 6, (GX - 1 - i) / 6) > 0 ? 1 - Math.min(side, i / 6, (GX - 1 - i) / 6) : 0)); } }
+  for (let n = GX; n < GX * (GY - 1); n++) { HI[n] = (HI[n] + VE[n]) * 0.9985; const a = HI[n] < 0 ? -HI[n] : HI[n]; if (a > most) most = a; }
+  if ((stir = most) < 0.012) { stir = 0; HI.fill(0); VE.fill(0); }
+}
+/** Height and slopes at a point on the picture. */
+function wave(x, y) { if (!stir) return [0, 0, 0]; const i = Math.round((x + 50) / 4), j = Math.round((y - 456) / 2.5); if (i < 1 || j < 1 || i > GX - 2 || j > GY - 2) return [0, 0, 0]; const n = j * GX + i; return [HI[n], HI[n + 1] - HI[n - 1], HI[n + GX] - HI[n - GX]]; }
+
+const BOAT = { dx: 0, dy: 0, vx: 0, vy: 0, held: null, idle: 9, roll: 0, vroll: 0, heave: 0, th: null, vth: 0, row: 0, fish: 0, look: 0, hold: 0, x: 350, y: 550, s: 1, seen: 0 };
+const SKYWIND = [0, 1, 2, 3, 4, 5].map(() => ({ ox: 0, v: 0, y: new Float32Array(10), vy: new Float32Array(10), busy: false })); let gust = 0;
+const BEND = Array.from({ length: 9 }, () => ({ a: 0, v: 0 }));
+const HAND = { x: 350, y: 300, px: 350, py: 300, at: 0, here: false, down: false };
+const toward = (v, to, dt, secs) => { const k = dt / secs; return v < to ? Math.min(to, v + k) : Math.max(to, v - k); };
+
+/** One moment of everything that isn't the time. `far`: the slider jumped, so he is simply there. */
+function live(dt, t, w, far) {
+  const k = 1 - Math.exp(-dt * 4); EYE.x += (EYE.tx - EYE.x) * k; EYE.y += (EYE.ty - EYE.y) * k; gust *= Math.exp(-dt * 0.9);
+  if (stir) swing();
+  const B = him(t), b = BOAT, home = far ? (b.dx = b.dy = b.vx = b.vy = 0) : Math.hypot(b.dx, b.dy), [h, sx, sy] = wave(b.x, b.y + 4);
+  if (b.held) { const fx = b.held.x - b.x, fy = b.held.y - b.y; b.vx += (fx * 26 - b.vx * 7) * dt; b.vy += (fy * 26 - b.vy * 7) * dt; b.idle = 0; }
+  else { const drag = b.idle > 2.2 ? 1 : Math.exp(-dt * 0.75); b.vx *= drag; b.vy *= drag; b.vx -= sx * 26 * dt; b.vy -= sy * 10 * dt; b.idle += dt; if (b.idle > 2.2) { const e = soft(b.idle, 2.2, 4.5), sp = Math.min(home * 0.55, 46) * e, u = home || 1; b.vx += (-b.dx / u * sp - b.vx) * Math.min(1, dt * 1.3 * e); b.vy += (-b.dy / u * sp - b.vy) * Math.min(1, dt * 1.3 * e); } }
+  b.dx += b.vx * dt; b.dy += b.vy * dt; if (!b.held && b.idle > 6 && home < 0.4) b.dx = b.dy = b.vx = b.vy = 0;
+  // the shore and the reeds stop it
+  const nx = clamp(B.x + b.dx, 62, 640), ny = clamp(B.y + b.dy, 484, 622); if (nx !== B.x + b.dx) { b.dx = nx - B.x; b.vx *= -0.3; } if (ny !== B.y + b.dy) { b.dy = ny - B.y; b.vy *= -0.3; }
+  b.x = nx; b.y = ny; b.s = mix(0.56, 1.24, clamp((ny - 482) / 110)); b.seen = mix(B.seen, 1, Math.min(1, soft(home, 30, 110)) * soft(ny, 484, 500));
+  const sp = Math.hypot(b.vx, b.vy); if (sp > 24 && b.idle < 2.2) dip(b.x + Math.sign(b.vx) * 34 * b.s, b.y + 5, 3.4, (0.35 + 0.65 * Math.sin(w * 9)) * clamp(sp / 1100, 0, 0.17)), dip(b.x - Math.sign(b.vx) * 38 * b.s, b.y + 6, 3, Math.sin(w * 7 + 2) * clamp(sp / 1300, 0, 0.13));
+  // it rocks: waves lift one end, a push leans it
+  b.vroll += (-b.roll * 22 - b.vroll * 1.7 + sx * 7 + b.vx * 0.006) * dt; b.roll = clamp(b.roll + b.vroll * dt, -0.26, 0.26); b.heave += (h * 5 * b.s - b.heave) * Math.min(1, dt * 9);
+  // what he does passes into the next thing; out of his way he holds on first, then rows back
+  const scared = b.held || Math.abs(b.roll) > 0.1 || (sp > 60 && b.idle < 2.2), back = !scared && home > 12 && b.idle > 2.2, act = scared ? "hold" : back ? "row" : home > 12 ? "look" : B.act, step = far ? 0.001 : act === "hold" ? 0.45 : 1.5; for (const a of ["row", "fish", "look", "hold"]) b[a] = toward(b[a], a === act ? 1 : 0, dt, step);
+  const bow = back && Math.abs(b.dx) > 16 ? -Math.sign(b.dx) : b.held || home > 12 ? (b.th < Math.PI / 2 ? 1 : -1) : B.bow, goal = bow > 0 ? 0 : Math.PI; if (b.th === null || far) { b.th = goal; b.vth = 0; } b.vth += ((goal - b.th) * 1 - b.vth * 1.7) * dt; b.th = clamp(b.th + b.vth * dt, 0, Math.PI);
+  for (const c of SKYWIND) { c.ox += c.v * dt; c.v = c.v * Math.exp(-dt * 0.7) - c.ox * 0.03 * dt; c.busy = false; for (let i = 0; i < 10; i++) { const l = c.y[Math.max(0, i - 1)], r = c.y[Math.min(9, i + 1)]; c.vy[i] += ((l + r - 2 * c.y[i]) * 9 - c.y[i] * 1.6 - c.vy[i] * 1.5) * dt; } for (let i = 0; i < 10; i++) { c.y[i] = clamp(c.y[i] + c.vy[i] * dt, -46, 46); if (Math.abs(c.y[i]) > 0.25) c.busy = true; } }
+  REEDAT.forEach(([x], i) => { const r = BEND[i], X = x - EYE.x * 40, d = X - HAND.x, f = HAND.here && HAND.y > 470 ? Math.exp(-((d / 52) ** 2)) * (d < 0 ? -1 : 1) * 0.3 * soft(HAND.y, 470, 560) : 0; r.v += ((f + gust * 0.0006 - r.a) * 34 - r.v * 4.2) * dt; r.a = clamp(r.a + r.v * dt, -0.6, 0.6); });
+  return B;
+}
+/** Is something still moving that someone started? */
+const astir = () => stir > 0 || !!BOAT.held || Math.hypot(BOAT.dx, BOAT.dy) > 0.5 || Math.abs(BOAT.vroll) > 0.02 || SKYWIND.some((c) => c.busy || Math.abs(c.v) > 1) || Math.hypot(EYE.tx - EYE.x, EYE.ty - EYE.y) > 0.01 || BEND.some((r) => Math.abs(r.v) > 0.02);
+
+// ---- the boat, as a hull with a width, so that it can turn: along it, half its width, the height of its rim and of its keel
+const RIBS = (() => { const k = [[-54, 8, 14.8, 11], [-50, 9.4, 13.2, -1], [-34, 11.6, 10, -6.4], [-12, 12.5, 8.2, -8], [16, 11.6, 9, -7.6], [40, 9.2, 12.2, -4.6], [55, 4.4, 16.4, 4], [64, 0.3, 20, 19]], at = (i) => k[clamp(i, 0, k.length - 1)], o = []; for (let i = 0; i < k.length - 1; i++) for (let j = 0; j < 4; j++) { const u = j / 4, [z, a, b, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)]; o.push(a.map((_, n) => 0.5 * (2 * a[n] + (b[n] - z[n]) * u + (2 * z[n] - 5 * a[n] + 4 * b[n] - e[n]) * u * u + (3 * a[n] - z[n] - 3 * b[n] + e[n]) * u * u * u))); } o.push(k[k.length - 1]); return o; })();
+/** The boat and the man, the water at 0, the bow to the right when `th` is 0, to you at a quarter turn. `w`: seconds of its own. */
+function boat(b, w, left) {
+  const { th, row, fish, look, hold } = b, c = Math.cos(th), sn = Math.sin(th), P3 = (x, y, z) => [x * c - y * sn, -z + (x * sn + y * c) * 0.22], flip = c < 0 ? -1 : 1, broad = Math.max(0.5, Math.abs(c)), side = soft(Math.abs(c), 0.3, 0.55);
   // strokes come in fours, then he lets it glide
-  const beat = (w / 2.7) % 6, pull = act === "row" && beat < 4 ? (beat % 1) : 0, go = act === "row" && beat < 4 ? k : 0, drive = pull < 0.45, s = drive ? pull / 0.45 : 1 - (pull - 0.45) / 0.55, arc = go * (s * s * (3 - 2 * s)), breath = Math.sin(w * 1.1);
-  const bite = act === "fish" ? Math.max(0, Math.sin(w * 0.37) - 0.93) * 14 : 0, back = act === "look" ? k : 0;
-  const near = thru([[64, -20], [44, -11], [18, -6.5], [-12, -5.5], [-38, -8], [-54, -13]]), far = thru([[64, -20], [44, -15], [18, -11.5], [-12, -11], [-36, -13], [-52, -16.5]]), keel = thru([[-54, -13], [-50, 1], [-34, 6], [0, 8], [36, 5], [54, -5], [64, -20]]);
-  // inside, its ribs, the benches
-  seed(3); shape([...far, ...[...near].reverse()], "#15100b", WOOD, 0.5); for (const x of [-34, -20, 24, 38]) line(seg([x, -12], [x + 1, -7]), 0.8, WOOD, 0.35, 1);
-  // the far oar
-  const fx = mix(20, -22, arc); line(seg([-8, -12], [fx, -19]), 1.1, WOOD, 0.45, 1);
-  // the post at the bow
-  const swing = Math.sin(w * 1.3) * 0.13, lamp = [57 + Math.sin(swing) * 9, -50 + Math.cos(swing) * 9]; line(thru([[45, -12], [44, -34], [46, -52], [51, -57], [57, -55]]), 1.6, WOOD, 0.85, 1);
-  // the man looks to the stern, as one does who rows
-  const lean = act === "row" ? mix(-0.34, 0.3, arc) * Math.max(go, 0.2) : act === "fish" ? -0.1 : mix(-0.16, 0.5, back), H = [12, -9], len = 24 + breath * 0.3, N = [H[0] + Math.sin(lean) * len, H[1] - Math.cos(lean) * len], S = [N[0] + 1, N[1] + 4];
-  const hand = act === "row" ? [mix(-13, 2, arc), mix(-17, -20, arc)] : act === "fish" ? [-5, -22 - bite * 1.2] : [mix(-5, 20, back), mix(-15, -13, back)], tilt = act === "row" ? mix(-0.1, 0.06, arc) : act === "fish" ? -0.12 : mix(-0.16 + breath * 0.02, 0.66, back);
-  const arm = (o, c) => { const a = [S[0] + o, S[1]], b = [hand[0] + o * 0.6, hand[1]], d = Math.hypot(b[0] - a[0], b[1] - a[1]), q = Math.sqrt(Math.max(0, 100 - (d * d) / 4)), e = [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / d) * -q * (back > 0.5 ? 0.5 : 1), (a[1] + b[1]) / 2 + Math.abs(b[0] - a[0]) / d * q]; shape(limb([a, e, b], [3.6, 3.2, 1.8]), c, COLD, 0.3 + 0.2 * left, 0.8); fill(ring(b[0], b[1], 1.9), "#8d6a4a"); };
-  seed(4); arm(3, "#0b1016");
-  shape(limb([[H[0] + 1, H[1]], [-1, -18], [-7, -8]], [5, 4, 2.6]), "#0c1218", COLD, 0.22);
-  // a long coat, its collar up
-  const u = [Math.cos(lean), Math.sin(lean)], P = (a, b) => [H[0] + Math.sin(lean) * len * b + u[0] * a, H[1] - Math.cos(lean) * len * b + u[1] * a];
-  const coat = thru([P(-7, 0), P(-7.5, 0.35), P(-7, 0.72), P(-4, 1), P(2, 1.08), P(6.5, 0.9), P(9, 0.55), P(9.5, 0.1), P(8, -0.12)], true); shape(coat, "#0d141b", COLD, 0.2, 0.9); hatch(coat, { ang: 1.3, gap: 3, c: COLD, a: 0.16 + 0.14 * left });
-  line([P(8.6, 0.12), P(8.6, 0.5), P(6.4, 0.88)], 1.3, WARM, 0.75, 1); line([P(-7.4, 0.3), P(-7, 0.7), P(-4, 1)], 1, COLD, 0.25 + 0.5 * left, 1);
-  // head, beard, and a hat with a brim
-  const C = [N[0] - 1 + Math.sin(lean) * 5, N[1] - 5]; g.save(); g.translate(...C); g.rotate(tilt + lean * 0.35); seed(5); fill(thru([[-4, -5], [-5, -1], [-6.6, 0.8], [-5, 2], [-5.4, 6], [-2, 7.6], [2.6, 4], [4.4, -1], [3, -5]], true), "#2c2119"); fill(thru([[-5, 1.6], [-6, 6.5], [-3, 9], [1.4, 5.5], [2.6, 1]], true), "#7f8588", 0.8); line([[-4.5, -2], [-5, -0.8], [-6.5, 0.9], [-5, 1.8]], 0.9, COLD, 0.4 + 0.35 * left, 1); line([[4.2, -2], [3.6, 2], [2.4, 4]], 1, WARM, 0.7, 1);
-  const hat = thru([[-10.5, -2.6], [-5, -4.6], [-4.4, -9.6], [0, -11.6], [4.4, -9.4], [5, -4.4], [10, -2], [4, -2.4], [-4, -2.8]], true); shape(hat, "#0a0e13", COLD, 0.25 + 0.35 * left, 0.9); line([[5, -9], [5.4, -4.6], [10, -2]], 1, WARM, 0.7, 1); line([[-4.8, -5.4], [0, -4.6], [5, -5]], 1, WARM, 0.35, 1); g.restore();
-  seed(6); let float = null;
-  if (act === "fish") { const tip = [-58, -58 + bite * 9 + breath * 0.7]; line(thru([[1, -19], hand, [-30, -41 + bite * 2], tip]), 1.3, WOOD, 0.9, 1); float = [-72, 12 + bite * 2.5]; const l = thru([tip, [-66, -24], float]); g.globalAlpha = 0.5; g.strokeStyle = COLD; g.lineWidth = 0.7; g.beginPath(); l.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); g.globalAlpha = 1; fill(ring(float[0], float[1] - 1, 1.9), "#d0603f"); }
-  arm(-1, "#101820");
-  // the near side: planks, a worn rim
-  seed(7); const side = [...near, ...keel]; fill(side, "#0b0907"); hatch(side, { ang: 0.06, gap: 2.6, c: WOOD, a: 0.3 }); for (const [o, a] of [[4, 0.45], [8.5, 0.35]]) line(near.map(([x, y]) => [x * 0.95 + 1, y + o * (1 - Math.max(0, x - 25) / 90)]), 0.9, WOOD, a, 1); line(keel, 1, WOOD, 0.45, 1); line(near, 2, WOOD, 0.9, 1); line(near.slice(0, 9).map(([x, y]) => [x, y + 1.4]), 1.5, WARM, 0.75, 1);
-  // the near oar: in the water while he pulls, over it on the way back
-  const L = [-8, -6.5], dip = act === "row" ? (drive ? 14 : 14 - 9 * go * Math.sin(Math.PI * (1 - s))) : 13, bl = act === "row" ? [mix(20, -38, arc), dip] : [26, dip], d = [bl[0] - L[0], bl[1] - L[1]], m = Math.hypot(...d), inn = act === "row" ? hand : [L[0] - (d[0] / m) * 13, L[1] - (d[1] / m) * 13]; line(seg(inn, L, bl), 1.7, WOOD, 0.95, 1); const n = [-d[1] / m, d[0] / m], e = [d[0] / m, d[1] / m]; shape([[bl[0] - e[0] * 9 + n[0] * 1, bl[1] - e[1] * 9 + n[1]], [bl[0] + n[0] * 2.5, bl[1] + n[1] * 2.5], [bl[0] + e[0] * 4, bl[1] + e[1] * 4], [bl[0] - n[0] * 2.5, bl[1] - n[1] * 2.5]], "#3a2e20", WOOD, 0.8); fill(ring(...L, 1.5), WOOD);
-  // the lantern
-  const lit = 0.86 + 0.08 * Math.sin(w * 7.3) + 0.06 * Math.sin(w * 11.9 + 1); line(seg([57, -55], [lamp[0], lamp[1] - 6]), 0.8, WOOD, 0.8, 1); shape(seg([lamp[0] - 3, lamp[1] - 5], [lamp[0] + 3, lamp[1] - 5], [lamp[0] + 3.8, lamp[1] + 5], [lamp[0] - 3.8, lamp[1] + 5], [lamp[0] - 3, lamp[1] - 5]), "#8a5a22", WOOD, 0.9); g.globalAlpha = lit; fill(thru([[lamp[0], lamp[1] - 4], [lamp[0] + 2, lamp[1] + 1], [lamp[0], lamp[1] + 4], [lamp[0] - 2, lamp[1] + 1]], true), "#fff0c0", lit);
-  return { lamp, lit, blade: act === "row" && go && drive ? bl : null, float, bite };
+  const beat = (w / 2.7) % 6, pull = beat < 4 ? beat % 1 : 0, go = beat < 4 ? row : 0, drive = pull < 0.45, s = drive ? pull / 0.45 : 1 - (pull - 0.45) / 0.55, arc = go * (s * s * (3 - 2 * s)), breath = Math.sin(w * 1.1), bite = fish > 0.95 ? Math.max(0, Math.sin(w * 0.37) - 0.93) * 14 : 0;
+  const rim = (q) => RIBS.map(([x, y, z]) => P3(x, y * q, z)), keel = (q) => RIBS.map(([x, y, , k]) => P3(x, y * q * 0.3, k)), [R1, R2, K1, K2] = [rim(1), rim(-1), keel(1), keel(-1)];
+  // inside: its ribs, the benches, the rod when he doesn't use it
+  seed(3); shape([...R1, ...[...R2].reverse()], "#15100b", WOOD, 0.5); for (const x of [-34, -20, 24, 38]) line(seg(P3(x, -9, 10), P3(x, 9, 9)), 0.8, WOOD, 0.35, 1);
+  const q = c < 0 ? -1 : 1, oar = (y, seen) => { const lock = P3(-8, 12.4 * y, 8.6), dipz = mix(-4, drive ? -5 : mix(-5, 5, Math.sin(Math.PI * (1 - s))), go), rest = [26, 34, -4], bl = P3(mix(rest[0], mix(20, -38, arc), row), y * mix(rest[1], 42, row), dipz), d = [bl[0] - lock[0], bl[1] - lock[1]], m = Math.hypot(...d) || 1, H = [hand[0] * 1, -hand[1]], grip = P3(H[0], y * 5, H[1]), out = [lock[0] - (d[0] / m) * 13, lock[1] - (d[1] / m) * 13], inn = [mix(out[0], grip[0], row), mix(out[1], grip[1], row)]; line(seg(inn, lock, bl), 1.7 * seen + 0.2, WOOD, 0.95 * seen, 1); const n = [-d[1] / m, d[0] / m], e = [d[0] / m, d[1] / m]; shape([[bl[0] - e[0] * 9 + n[0], bl[1] - e[1] * 9 + n[1]], [bl[0] + n[0] * 2.5, bl[1] + n[1] * 2.5], [bl[0] + e[0] * 4, bl[1] + e[1] * 4], [bl[0] - n[0] * 2.5, bl[1] - n[1] * 2.5]], "#3a2e20", WOOD, 0.8 * seen); fill(ring(...lock, 1.5), WOOD); return bl; };
+  // how he sits: each thing he does has its own share, so he passes from one to the next
+  const rest = Math.max(0, 1 - row - fish - look - hold), all = rest + row + fish + look + hold, of = (a, r, f, l, o) => (a * rest + r * row + f * fish + l * look + o * hold) / all;
+  const lean = of(-0.16, mix(-0.34, 0.3, arc), -0.1, 0.5, -0.02 - b.roll * flip * 2.2), H = [12, -9], len = 24 + breath * 0.3, N = [H[0] + Math.sin(lean) * len, H[1] - Math.cos(lean) * len], S = [N[0] + 1, N[1] + 4], up = of(0, 0, 0, 1, 0), hand = [of(-5, mix(-13, 2, arc), -5, 20, -5), of(-15, mix(-17, -20, arc), -22 - bite * 1.2, -13, -9.5)], hand2 = [mix(hand[0], 25, hold / all), mix(hand[1], -11, hold / all)], tilt = of(-0.16 + breath * 0.02, mix(-0.1, 0.06, arc), -0.12, 0.66, 0.12);
+  seed(8); oar(-q, 0.75);
+  let float = null, tip = null;
+  const man = () => {
+    const arm = (o, col, hd) => { const a = [S[0] + o, S[1]], e0 = [hd[0] + o * 0.6, hd[1]], d = Math.hypot(e0[0] - a[0], e0[1] - a[1]) || 1, z = Math.sqrt(Math.max(0, 100 - (d * d) / 4)), e = [(a[0] + e0[0]) / 2 + ((e0[1] - a[1]) / d) * -z * mix(1, 0.5, up), (a[1] + e0[1]) / 2 + (Math.abs(e0[0] - a[0]) / d) * z]; shape(limb([a, e, e0], [3.6, 3.2, 1.8]), col, COLD, 0.3 + 0.2 * left, 0.8); fill(ring(e0[0], e0[1], 1.9), "#8d6a4a"); };
+    seed(4); arm(3, "#0b1016", hand2); shape(limb([[H[0] + 1, H[1]], [-1, -18], [-7, -8]], [5, 4, 2.6]), "#0c1218", COLD, 0.22);
+    // a long coat, its collar up
+    const u = [Math.cos(lean), Math.sin(lean)], P = (a, v) => [H[0] + Math.sin(lean) * len * v + u[0] * a, H[1] - Math.cos(lean) * len * v + u[1] * a];
+    const coat = thru([P(-7, 0), P(-7.5, 0.35), P(-7, 0.72), P(-4, 1), P(2, 1.08), P(6.5, 0.9), P(9, 0.55), P(9.5, 0.1), P(8, -0.12)], true); shape(coat, "#0d141b", COLD, 0.2, 0.9); hatch(coat, { ang: 1.3, gap: 3, c: COLD, a: 0.16 + 0.14 * left });
+    line([P(8.6, 0.12), P(8.6, 0.5), P(6.4, 0.88)], 1.3, WARM, 0.75, 1); line([P(-7.4, 0.3), P(-7, 0.7), P(-4, 1)], 1, COLD, 0.25 + 0.5 * left, 1);
+    // head, beard, and a hat with a brim
+    const C = [N[0] - 1 + Math.sin(lean) * 5, N[1] - 5]; g.save(); g.translate(...C); g.rotate(tilt + lean * 0.35); seed(5); fill(thru([[-4, -5], [-5, -1], [-6.6, 0.8], [-5, 2], [-5.4, 6], [-2, 7.6], [2.6, 4], [4.4, -1], [3, -5]], true), "#2c2119"); fill(thru([[-5, 1.6], [-6, 6.5], [-3, 9], [1.4, 5.5], [2.6, 1]], true), "#7f8588", 0.8); line([[-4.5, -2], [-5, -0.8], [-6.5, 0.9], [-5, 1.8]], 0.9, COLD, 0.4 + 0.35 * left, 1); line([[4.2, -2], [3.6, 2], [2.4, 4]], 1, WARM, 0.7, 1);
+    const hat = thru([[-10.5, -2.6], [-5, -4.6], [-4.4, -9.6], [0, -11.6], [4.4, -9.4], [5, -4.4], [10, -2], [4, -2.4], [-4, -2.8]], true); shape(hat, "#0a0e13", COLD, 0.25 + 0.35 * left, 0.9); line([[5, -9], [5.4, -4.6], [10, -2]], 1, WARM, 0.7, 1); line([[-4.8, -5.4], [0, -4.6], [5, -5]], 1, WARM, 0.35, 1); g.restore();
+    // the rod lies along the boat until he takes it up; then the float flies out
+    seed(6); const r = soft(fish, 0.1, 0.8), butt = [mix(8, 1, r), mix(-10, -19, r)], mid = [mix(-20, hand[0], r), mix(-12.5, hand[1], r)], wrist = [mix(-34, -30, r), mix(-13.4, -41 + bite * 2, r)]; tip = [mix(-50, -58, r), mix(-15, -58 + bite * 9 + breath * 0.7, r)]; line(thru([butt, mid, wrist, tip]), mix(0.9, 1.3, r), WOOD, mix(0.55, 0.9, r), 1);
+    const cast = soft(fish, 0.72, 1); if (cast > 0) { float = [mix(tip[0], -72, cast), mix(tip[1], 12 + bite * 2.5, cast * cast)]; const l = thru([tip, [mix(tip[0], -66, cast), mix(tip[1], -24, cast)], float]); g.globalAlpha = 0.5 * cast; g.strokeStyle = COLD; g.lineWidth = 0.7; g.beginPath(); l.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); g.globalAlpha = 1; fill(ring(float[0], float[1] - 1, 1.9), "#d0603f"); }
+    seed(4); arm(-1, "#101820", hand);
+  };
+  const seat = P3(12, 0, 0), was = g.globalAlpha;
+  if (side < 1) { // seen from behind while the bow points to you: shoulders, collar, the hat from the back
+    g.save(); g.translate(seat[0], seat[1]); g.rotate(b.roll * -0.8); const y = mix(-34, -32, arc); seed(14); for (const o of [-1, 1]) shape(limb([[o * 8, y + 7], [o * 13, y + 15], [o * 11, -13]], [3.4, 3.2, 2]), "#0b1016", COLD, 0.35, 0.8); const coat = thru([[-9, -8], [-9.6, y + 13], [-8.6, y + 5], [-4, y + 1], [4, y + 1], [8.6, y + 5], [9.6, y + 13], [9, -8]], true); shape(coat, "#0d141b", COLD, 0.35, 0.9); hatch(coat, { ang: 1.45, gap: 3, c: COLD, a: 0.16 + 0.14 * left }); line(seg([0, y + 4], [0, -9]), 0.8, COLD, 0.3, 1);
+    shape(thru([[-4.6, y + 2], [-4.2, y - 6], [4.2, y - 6], [4.6, y + 2]], true), "#2c2119", COLD, 0.25, 0.8); const hat = thru([[-11, y - 4], [-5.4, y - 6.4], [-4.8, y - 12], [0, y - 13.6], [4.8, y - 12], [5.4, y - 6.4], [11, y - 4], [0, y - 2.2]], true); shape(hat, "#0a0e13", COLD, 0.45, 0.9); line([[-5.2, y - 7], [0, y - 5.8], [5.2, y - 7]], 1, WARM, 0.45, 1); for (const o of [-1, 1]) line([[o * 9, y + 9], [o * 9.4, y + 16], [o * 9, -12]], 1, WARM, 0.35, 1); g.restore();
+  }
+  if (side > 0) { if (side < 1) { on(actor, () => { g.setTransform(2, 0, 0, 2, 200, 200); g.translate(seat[0], seat[1]); g.scale(flip * broad, 1); g.translate(-12, 0); man(); }); g.globalAlpha = side; g.drawImage(actor, -100, -100, 200, 150); g.globalAlpha = was; } else { g.save(); g.translate(seat[0], seat[1]); g.scale(flip * Math.max(0.5, Math.abs(c)), 1); g.translate(-12, 0); man(); g.restore(); } if (float) float = [seat[0] + (float[0] - 12) * flip * broad, float[1] + seat[1]]; }
+  // the post at the bow, and the lantern that hangs from it
+  const nod = Math.sin(w * 1.3) * 0.13 + b.vroll * 0.25, hook = P3(57, 0, 55), lamp = [hook[0] + Math.sin(nod) * 9, hook[1] + 5 + Math.cos(nod) * 9]; seed(9); line(thru([P3(45, 0, 12), P3(44, 0, 34), P3(46, 0, 52), P3(51, 0, 57), P3(57, 0, 55)]), 1.6, WOOD, 0.85, 1);
+  // its sides, those that look at you: planks, a worn rim
+  seed(7); for (const [R, K, y] of [[R2, K2, -1], [R1, K1, 1]]) { const seen = []; for (let i = 0; i < R.length - 1; i++) { const A = R[i], Z = R[i + 1], C = K[i + 1]; if (((Z[0] - A[0]) * (C[1] - A[1]) - (Z[1] - A[1]) * (C[0] - A[0])) * y > 0) seen.push(i); } if (seen.length < 2) continue; const a = seen[0], z = seen.at(-1) + 2, r = R.slice(a, z), k = K.slice(a, z), body = [...r, ...[...k].reverse()]; fill(body, y === q ? "#0b0907" : "#070605"); hatch(body, { ang: 0.06 * flip, gap: 2.6, c: WOOD, a: y === q ? 0.3 : 0.18 }); for (const [u, al] of [[0.3, 0.45], [0.62, 0.35]]) line(r.map((p, i) => [mix(p[0], k[i][0], u), mix(p[1], k[i][1], u)]), 0.9, WOOD, al, 1); line(k, 1, WOOD, 0.45, 1); line(r, 2, WOOD, 0.9, 1); line(r.slice(-10).map(([x, v]) => [x, v + 1.4]), 1.5, WARM, 0.75, 1); }
+  seed(18); const blade = oar(q, 1);
+  const lit = 0.86 + 0.08 * Math.sin(w * 7.3) + 0.06 * Math.sin(w * 11.9 + 1) - Math.min(0.25, Math.abs(gust) * 0.0008) * (0.5 + 0.5 * Math.sin(w * 23)); line(seg(hook, [lamp[0], lamp[1] - 6]), 0.8, WOOD, 0.8, 1); shape(seg([lamp[0] - 3, lamp[1] - 5], [lamp[0] + 3, lamp[1] - 5], [lamp[0] + 3.8, lamp[1] + 5], [lamp[0] - 3.8, lamp[1] + 5], [lamp[0] - 3, lamp[1] - 5]), "#8a5a22", WOOD, 0.9); fill(thru([[lamp[0], lamp[1] - 4], [lamp[0] + 2, lamp[1] + 1], [lamp[0], lamp[1] + 4], [lamp[0] - 2, lamp[1] + 1]], true), "#fff0c0", lit);
+  return { lamp, lit, blade: row > 0.6 && go && drive ? blade : null, float: fish > 0.97 ? float : null, bite };
 }
 
 // ---- what hardly changes is drawn once: clouds as long strokes on sheets that drift, mist as one soft puff, reeds in bunches that sway
 const RES = 1000 / 700;
 const CLOUDS = []; function cloudSheets() { if (CLOUDS.length) return CLOUDS; for (let b = 0; b < 6; b++) { const pair = [0, 1].map((light) => { const c = sheetOf(760, 130); on(c, () => { seed(33 + b * 7); g.scale(RES, RES); for (let i = 0; i < 44; i++) { const x = 20 + rnd() * 260, yy = 45 + off(17) * (1 - Math.abs(x - 150) / 320), l = 60 + rnd() * 200, bright = i % 3 === 0, h = bright ? 0.7 + rnd() * 1.1 : 1.6 + rnd() * 2.6, p = limb([[x, yy], [x + l * 0.3, yy - 4 + off(4)], [x + l * 0.7, yy + 2 + off(4)], [x + l, yy + off(2)]], [0.1, h, h * 0.8, 0.1]); if (bright === !!light) fill(p, light ? "#8ba2b6" : "#0b121b", light ? 0.42 : 0.5); } }); return c; }); CLOUDS.push(pair); } return CLOUDS; }
+const cloudAt = (b, w) => [((([120, 560, -60, 400, 760, 250][b] + w * [3.1, 1.9, 4.2, 2.4, 3.6, 1.5][b] + SKYWIND[b].ox + 580) % 1300) + 1300) % 1300 - 580, [92, 150, 196, 246, 290, 332][b] - 45];
+/** A cloud; bent by the wind it is drawn in slices that lean, each ending where the next begins. */
+function cloud(c, x, y, b) { const s = SKYWIND[b]; if (!s.busy) return g.drawImage(c, x, y, 532, 91); for (let i = 0; i < 27; i++) { const u = (i / 27) * 9, v = ((i + 1) / 27) * 9, at = (q) => { const n = Math.min(8, Math.floor(q)), f = q - n, e = f * f * (3 - 2 * f); return mix(s.y[n], s.y[n + 1], e); }, a = at(u), W = 532 / 27; g.save(); g.transform(1, (at(v) - a) / W, 0, 1, x + i * W, y + a); g.drawImage(c, (i * 760) / 27, 0, 760 / 27, 130, 0, 0, W + 0.25, 91); g.restore(); } }
 let puff = null; const mist = (x, y, w, h, a) => { puff ??= (() => { const c = sheetOf(128, 128); on(c, () => glowAt(64, 64, 64, "158,182,202")); return c; })(); g.globalAlpha = a; g.drawImage(puff, x - w, y - h, 2 * w, 2 * h); g.globalAlpha = 1; };
 const glowAt = (x, y, r, c) => { const s = g.createRadialGradient(x, y, 0, x, y, r); s.addColorStop(0, `rgba(${c},1)`); s.addColorStop(0.5, `rgba(${c},.42)`); s.addColorStop(1, `rgba(${c},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
-const REEDS = []; function reeds(w) {
-  if (!REEDS.length) { seed(44); for (let b = 0; b < 9; b++) { const c = sheetOf(200, 360), right = b > 3; on(c, () => { g.scale(RES, RES); for (let i = 0; i < (right ? 17 : 13); i++) { const x = 70 + off(36), h = right ? 78 + rnd() * 92 : 46 + rnd() * 88, k = off(15), p = thru([[x, 252], [x + k * 0.25, 252 - h * 0.6], [x + k, 252 - h]]); line(p, 1.8, i % 3 ? "#04070a" : "#101a22", 1, 1); if (i % 4 === 0) line(p.slice(4).map(([a, y]) => [a + 1, y]), 0.7, COLD, 0.28, 1); if (rnd() < 0.3) { line(seg([x + k, 254 - h], [x + k * 1.1, 236 - h]), 5, "#14100c", 1, 1); line(seg([x + k * 1.1, 236 - h], [x + k * 1.2, 226 - h]), 1, "#14100c", 1, 1); } if (rnd() < 0.5) { const q = off(1) > 0 ? 1 : -1; line(thru([[x, 250], [x + q * 9, 250 - h * 0.45], [x + q * 30, 250 - h * 0.5], [x + q * 40, 250 - h * 0.34]]), 1.7, "#060a0e", 1, 1); } } }); REEDS.push([c, right ? [548, 585, 620, 655, 690][b - 4] : [8, 42, 82, 122][b], right ? [6, 0, 8, 0, 4][b - 4] : 0]); } }
-  REEDS.forEach(([c, x, y], i) => { const a = Math.sin(w * 0.5 + i * 0.9) * 0.022 + Math.sin(w * 1.3 + i * 2) * 0.008; g.save(); g.transform(1, 0, a, 1, x - a * 706, y); g.drawImage(c, -70, 452, 140, 252); g.restore(); });
+const REEDS = [], REEDAT = [[8, 0], [42, 0], [82, 0], [122, 0], [548, 6], [585, 0], [620, 8], [655, 0], [690, 4]]; function reeds(w) {
+  if (!REEDS.length) { seed(44); for (let b = 0; b < 9; b++) { const c = sheetOf(200, 360), right = b > 3; on(c, () => { g.scale(RES, RES); for (let i = 0; i < (right ? 17 : 13); i++) { const x = 70 + off(36), h = right ? 78 + rnd() * 92 : 46 + rnd() * 88, k = off(15), p = thru([[x, 252], [x + k * 0.25, 252 - h * 0.6], [x + k, 252 - h]]); line(p, 1.8, i % 3 ? "#04070a" : "#101a22", 1, 1); if (i % 4 === 0) line(p.slice(4).map(([a, y]) => [a + 1, y]), 0.7, COLD, 0.28, 1); if (rnd() < 0.3) { line(seg([x + k, 254 - h], [x + k * 1.1, 236 - h]), 5, "#14100c", 1, 1); line(seg([x + k * 1.1, 236 - h], [x + k * 1.2, 226 - h]), 1, "#14100c", 1, 1); } if (rnd() < 0.5) { const q = off(1) > 0 ? 1 : -1; line(thru([[x, 250], [x + q * 9, 250 - h * 0.45], [x + q * 30, 250 - h * 0.5], [x + q * 40, 250 - h * 0.34]]), 1.7, "#060a0e", 1, 1); } } }); REEDS.push(c); } }
+  // bent in six pieces, the more the higher
+  REEDS.forEach((c, i) => { const [x, y] = REEDAT[i], a = Math.sin(w * 0.5 + i * 0.9) * 0.022 + Math.sin(w * 1.3 + i * 2) * 0.008 - BEND[i].a * 1.5, n = Math.abs(a) < 0.05 ? 1 : 7; let ox = 0; for (let j = 0; j < n; j++) { const H = 252 / n, q = n === 1 ? a : a * (0.12 + (1.76 * (j + 0.5)) / n), yb = 706 + y - j * H; g.save(); g.transform(1, 0, q, 1, x + ox, yb); g.drawImage(c, 0, 360 - ((j + 1) * 360) / n, 200, 360 / n, -70, -H - 0.2, 140, H + 0.4); g.restore(); ox -= q * H; } });
 }
 const thin = (x, y, l, w, c, a) => { g.globalAlpha = clamp(a); g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 1.5, x + l, y); g.stroke(); };
-let plateAt = -1; const crew = sheetOf(380, 300);
+let plateAt = -1; const crew = sheetOf(400, 300), actor = sheetOf(400, 300);
+
+// ---- the moon in the water: 63 lines of it, each point of a line looked up where the waves bend it to
+const LINES = 63, WIDE = 640, SPAN = 460, mirror = new Uint32Array(LINES * MOON), glass = sheetOf(WIDE, LINES), glassX = glass.getContext("2d"), glassI = glassX.createImageData(WIDE, LINES), glassD = new Uint32Array(glassI.data.buffer);
+function silver() { const d = plates.data, o = new Uint8ClampedArray(mirror.buffer); for (let r = 0; r < LINES; r++) { const from = clamp(Math.round(MOON * (1 - (r * 3) / 190) - 1), 0, MOON - 8); for (let x = 0; x < MOON; x++) { let [R, G, B, A] = [0, 0, 0, 0]; for (let j = 0; j < 8; j += 2) { const n = ((from + j) * MOON + x) * 4, a = d[n + 3]; R += d[n] * a; G += d[n + 1] * a; B += d[n + 2] * a; A += a; } const n = (r * MOON + x) * 4; if (A) { o[n] = R / A; o[n + 1] = G / A; o[n + 2] = B / A; o[n + 3] = A / 4; } else o[n + 3] = 0; } } }
+function inWater(M, r, w) {
+  seed(21); glassD.fill(0); const faint = [];
+  for (let n = 0; n < LINES; n++) { const y = n * 3, k = y / 190, wd = r * 2 * (0.5 + 0.34 * k), shift = Math.sin(y * 0.35 - w * 0.9) * (2 + k * 13) + Math.sin(y * 0.11 + w * 0.5) * 5 * k + off(4); faint.push((0.62 - 0.46 * k) * (rnd() < 0.86 ? 1 : 0.35));
+    const x0 = M[0] - wd / 2 + shift, j = Math.min(GY - 2, Math.round((458 + y - 456) / 2.5)), par = slide(458 + y); for (let i = 0; i < WIDE; i++) { let x = M[0] - SPAN / 2 + (i / WIDE) * SPAN, row = n; if (stir && j > 0) { const c = Math.round((x - par + 50) / 4); if (c > 0 && c < GX - 1) { const m = j * GX + c; x += clamp((HI[m + 1] - HI[m - 1]) * 60, -56, 56); row = clamp(n + Math.round((HI[m + GX] - HI[m - GX]) * 13), 0, LINES - 1); } } const u = ((x - x0) / wd) * MOON; if (u >= 0 && u < MOON) glassD[n * WIDE + i] = mirror[row * MOON + (u | 0)]; } }
+  glassX.putImageData(glassI, 0, 0); for (let n = 0; n < LINES; n++) { g.globalAlpha = faint[n]; g.drawImage(glass, 0, n, WIDE, 1, M[0] - SPAN / 2, 458 + n * 3, SPAN, 2.5); } g.globalAlpha = 1;
+}
+/** The waves themselves: pencil strokes along their backs, warm where the lantern reaches. */
+function crests(left, lamp) {
+  if (!stir) return; const cold = [[], [], []], warm = [[], [], []];
+  for (let j = 2; j < GY - 2; j += 2) { let run = null; const hard = 1 + 1.4 * (1 - j / GY) ** 2, y0 = 456 + j * 2.5, par = slide(y0); for (let i = 2; i < GX - 1; i++) { const n = j * GX + i, s = HI[n + GX] - HI[n - GX] + (HI[n + 1] - HI[n - 1]) * 0.35, lv = s > 0.2 * hard ? 2 : s > 0.09 * hard ? 1 : s > 0.05 * hard ? 0 : -1, x = i * 4 - 50, kind = lv < 0 ? null : lamp && Math.hypot(x + par - lamp[0], (y0 - lamp[1]) * 1.3) < 120 ? warm[lv] : cold[lv]; if (run && run.kind !== kind) { if (run.p.length > 2) run.kind.push(run.p); run = null; } if (kind) { run ??= { kind, p: [] }; run.p.push(x + par, y0 - HI[n] * 2.6); } } }
+  g.lineCap = "round"; [[cold, "#bcd2e4", mix(0.42, 0.8, left)], [warm, "#ffc27a", 0.8]].forEach(([set, c, a]) => set.forEach((runs, lv) => { if (!runs.length) return; g.strokeStyle = c; g.lineWidth = [0.8, 1.1, 1.5][lv]; g.globalAlpha = a * [0.3, 0.6, 0.95][lv]; g.beginPath(); for (const p of runs) { g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); } g.stroke(); })); g.globalAlpha = 1;
+}
 
 /** `t`: how much of the time is gone. `w`: seconds of the scene's own small movements. */
-function moonLake(t, w, village) {
-  const M = [350, 228], r = 152, left = 1 - t;
-  still("l1", () => { paper("#0a0f17"); g.fillStyle = grad(0, 0, 0, 450, [0, "#070b14"], [0.6, "#111d2c"], [1, "#22323f"]); g.fillRect(0, 0, 700, 450); stars(260, 3, 400, 0.9); });
-  // with less moon there are more stars, and a few that twinkle
-  g.globalAlpha = soft(t, 0.35, 1) * 0.9; still("more", () => stars(420, 61, 410, 0.9)); g.globalAlpha = 1; seed(64); for (let i = 0; i < 16; i++) { const x = rnd() * 700, y = rnd() * 330, q = 0.5 + 0.5 * Math.sin(w * (0.8 + rnd() * 1.6) + rnd() * 9); g.globalAlpha = 0.25 + 0.6 * q; g.fillStyle = "#eaf2ff"; g.beginPath(); g.arc(x, y, 0.9 + q * 0.6, 0, TAU); g.fill(); } g.globalAlpha = 1;
-  if (Math.abs(plateAt - t) > 0.0024 || ((t === 0 || t === 1) && plateAt !== t)) { moonPlate("lake", Math.PI * t); plateAt = t; }
-  const p = plates.lake; glow(...M, 340, "168,192,222", 0.34 * left + 0.03); g.drawImage(p, M[0] - r, M[1] - r, 2 * r, 2 * r);
-  // each cloud goes at its own pace
-  cloudSheets().forEach(([dark, light], b) => { const v = [3.1, 1.9, 4.2, 2.4, 3.6, 1.5][b], x = ((([120, 560, -60, 400, 760, 250][b] + w * v + 560) % 1260) + 1260) % 1260 - 560, y = [92, 150, 196, 246, 290, 332][b] - 45; g.globalAlpha = 0.9; g.drawImage(dark, x, y, 532, 91); g.globalAlpha = 0.25 + 0.75 * left; g.drawImage(light, x, y, 532, 91); }); g.globalAlpha = 1;
-  still("l2", () => {
-    seed(12); const hill = thru([[0, 420], [90, 392], [190, 412], [300, 398], [420, 416], [540, 384], [640, 404], [700, 390]]); fill([...hill, [700, 452], [0, 452]], "#0c151d"); hatch([...hill, [700, 452], [0, 452]], { ang: 0.4, gap: 7, c: SKY, a: 0.12 }); line(hill, 1, SKY, 0.35, 1);
-    for (let i = 0; i < 70; i++) { const x = rnd() * 700, e = Math.abs(x - 350) / 350; if (rnd() < 0.25 + e) pine(x, 452, 18 + rnd() * 24 + e * e * 74, rnd() < 0.5 ? "#070c11" : "#0a1218"); }
-    g.fillStyle = grad(0, 450, 0, 700, [0, "#1b2934"], [0.3, "#0f1922"], [1, "#070b10"]); g.fillRect(0, 450, 700, 250);
+function moonLake(t, w, B) {
+  const r = 152, left = 1 - t, late = soft(t, 0.62, 1), M = [350 - EYE.x * 7, 228 - EYE.y * 3];
+  near(3, () => {
+    still("l1", () => { paper("#0a0f17"); g.fillStyle = grad(0, 0, 0, 450, [0, "#070b14"], [0.6, "#111d2c"], [1, "#22323f"]); g.fillRect(-50, -50, 800, 530); stars(260, 3, 400, 0.9); g.save(); g.beginPath(); g.rect(-50, -50, 50, 500); g.rect(700, -50, 50, 500); g.rect(0, -50, 700, 50); g.clip(); g.translate(-50, -50); g.scale(8 / 7, 8 / 7); stars(300, 5, 420, 0.9); g.restore(); });
+    // with less moon there are more stars, a few that twinkle, and at the end the Milky Way
+    g.globalAlpha = soft(t, 0.35, 1) * 0.95; still("more", () => { g.translate(-50, -50); g.scale(8 / 7, 8 / 7); stars(420, 61, 410, 0.9); }); g.globalAlpha = late * 0.75; still("way", () => { seed(91); for (let i = 0; i < 24; i++) { const u = i / 23; glow(mix(-40, 740, u), mix(330, 20, u) + off(18), 70 + rnd() * 50, i % 3 ? "126,146,196" : "176,150,170", 0.12); } for (let i = 0; i < 2100; i++) { const u = rnd(), v = (rnd() + rnd() + rnd() - 1.5) * 62; g.globalAlpha = 0.14 + rnd() * 0.5; g.fillStyle = rnd() < 0.25 ? "#ffdcc0" : "#dbe5ff"; const s = rnd() < 0.05 ? 1.7 : 0.9; g.fillRect(mix(-50, 750, u) + v * 0.4, mix(335, 15, u) + v, s, s); } });
+    g.globalAlpha = 1; seed(64); for (let i = 0; i < 22; i++) { const x = rnd() * 700, y = rnd() * 330, q = 0.5 + 0.5 * Math.sin(w * (0.8 + rnd() * 1.6) + rnd() * 9); g.globalAlpha = (0.25 + 0.6 * q) * (i < 16 ? 1 : late); g.fillStyle = "#eaf2ff"; g.beginPath(); g.arc(x, y, 0.9 + q * 0.6 + late * 0.3, 0, TAU); g.fill(); } g.globalAlpha = 1;
   });
-  // the moon in the water, broken by ripples that run
-  seed(21); for (let y = 0; y < 190; y += 3) { const k = y / 190, src = MOON * (1 - k) - 1, wd = r * 2 * (0.5 + 0.34 * k), shift = Math.sin(y * 0.35 - w * 0.9) * (2 + k * 13) + Math.sin(y * 0.11 + w * 0.5) * 5 * k + off(4); g.globalAlpha = (0.62 - 0.46 * k) * (rnd() < 0.86 ? 1 : 0.35); g.drawImage(p, 0, clamp(src, 0, MOON - 8), MOON, 8, M[0] - wd / 2 + shift, 458 + y, wd, 2.5); }
-  for (let i = 0; i < 130; i++) { const y = 456 + Math.pow(rnd(), 1.5) * 236, l = 12 + ((y - 440) / 240) * 90, x = (rnd() * 800 + w * (1 + rnd() * 2)) % 800 - 90, near = clamp(1 - Math.abs(x + l / 2 - 350) / 210), q = 0.55 + 0.45 * Math.sin(w * (0.4 + rnd() * 0.5) + rnd() * 9); thin(x, y, l, 1, "#a9c2d8", (0.1 + near * left * 0.36) * q * (1 - 0.45 * (y - 456) / 236)); } g.globalAlpha = 1;
-  if (village) hamlet(t, w);
-  const B = him(t), haze = soft(t, 0.56, 0.66) * (1 - soft(t, 0.78, 0.86));
-  if (B.seen > 0.01) aboard(B, w, left);
-  // mist on the water; while he is away it is thick where he went in and where he comes out
-  seed(25); for (let i = 0; i < 16; i++) { const x = (rnd() * 900 + w * (1.2 + rnd() * 2)) % 900 - 100, y = 446 + rnd() * 26; mist(x, y, 90 + rnd() * 120, 14 + rnd() * 10, 0.16); } for (let i = 0; i < 11; i++) { const x = 30 + i * 47 + Math.sin(w * 0.13 + i) * 18; mist(x, 468 + off(12), 90 + rnd() * 50, 22 + rnd() * 14, haze * 0.3); }
-  if (B.seen > 0.01 && B.seen < 0.95) glow(B.x + B.bow * 30, B.y - 26, 46, "255,196,110", 0.3 * soft(B.seen, 0, 0.3));
-  reeds(w);
+  if (Math.abs(plateAt - t) > 0.0024 || ((t === 0 || t === 1) && plateAt !== t)) { moonPlate("lake", Math.PI * t, { earth: mix(0.07, 0.31, late) }); silver(); plateAt = t; }
+  const p = plates.lake; glow(...M, 340, "168,192,222", 0.34 * left + 0.03 + late * 0.09); g.fillStyle = "#0b111b"; g.beginPath(); g.arc(...M, r * 0.985, 0, TAU); g.fill(); g.drawImage(p, M[0] - r, M[1] - r, 2 * r, 2 * r);
+  // each cloud goes at its own pace
+  cloudSheets().forEach(([dark, light], b) => near(8 + b * 1.1, () => { const [x, y] = cloudAt(b, w); g.globalAlpha = 0.9; cloud(dark, x, y, b); g.globalAlpha = 0.3 + 0.7 * left; cloud(light, x, y, b); g.globalAlpha = 1; }));
+  // at the end a little light stays along the hills
+  if (late > 0) { g.globalAlpha = late; g.fillStyle = grad(0, 300, 0, 452, [0, "rgba(70,104,128,0)"], [1, "rgba(86,124,146,.34)"]); g.fillRect(0, 300, 700, 152); g.globalAlpha = 1; }
+  near(13, () => still("l2", () => {
+    seed(12); const hill = thru([[-50, 404], [0, 420], [90, 392], [190, 412], [300, 398], [420, 416], [540, 384], [640, 404], [700, 390], [750, 400]]); fill([...hill, [750, 452], [-50, 452]], "#0c151d"); hatch([...hill, [750, 452], [-50, 452]], { ang: 0.4, gap: 7, c: SKY, a: 0.12 }); line(hill, 1, SKY, 0.35, 1);
+    for (let i = 0; i < 70; i++) { const x = rnd() * 700, e = Math.abs(x - 350) / 350; if (rnd() < 0.25 + e) pine(x, 452, 18 + rnd() * 24 + e * e * 74, rnd() < 0.5 ? "#070c11" : "#0a1218"); } for (const x of [-44, -31, -17, -6, 708, 719, 733, 745]) pine(x, 452, 70 + rnd() * 34, "#080e13");
+    g.fillStyle = grad(0, 450, 0, 700, [0, "#1b2934"], [0.3, "#0f1922"], [1, "#070b10"]); g.fillRect(-50, 450, 800, 300);
+  }));
+  if (late > 0) { g.globalAlpha = late * 0.5; g.fillStyle = grad(0, 452, 0, 620, [0, "rgba(74,106,130,.5)"], [1, "rgba(74,106,130,0)"]); g.fillRect(0, 453 + lift(452), 700, 168); g.globalAlpha = 1; seed(65); for (let i = 0; i < 46; i++) { const x = rnd() * 700, y = 470 + Math.pow(rnd(), 1.4) * 200, a = (0.25 + 0.45 * rnd()) * (0.6 + 0.4 * Math.sin(w * (0.7 + rnd()) + i)), v = wave(x, y); g.globalAlpha = clamp(a * late); g.fillStyle = "#cfe0f2"; g.fillRect(x + slide(y) + v[1] * 30, y, 1.6 + rnd() * 2.4, 0.9); } g.globalAlpha = 1; }
+  g.save(); g.translate(0, lift(560)); inWater(M, r, w); g.restore();
+  const b = BOAT, lampAt = b.seen > 0.05 ? [b.x + slide(b.y) + Math.cos(b.th ?? 0) * 57 * b.s, b.y + 20] : null;
+  g.save(); g.translate(0, lift(560)); seed(22); for (let i = 0; i < 130; i++) { const y = 456 + Math.pow(rnd(), 1.5) * 236, l = 12 + ((y - 440) / 240) * 90, x = (rnd() * 860 + w * (1 + rnd() * 2)) % 860 - 130 + slide(y), c = clamp(1 - Math.abs(x + l / 2 - M[0]) / 210), q = 0.55 + 0.45 * Math.sin(w * (0.4 + rnd() * 0.5) + rnd() * 9), v = stir ? wave(x + l / 2, y) : null; thin(x + (v ? v[1] * 20 : 0), y - (v ? v[0] * 3 : 0), l, 1, "#a9c2d8", (0.1 + c * left * 0.36 + late * 0.06) * q * (1 - 0.45 * (y - 456) / 236)); } g.globalAlpha = 1;
+  crests(left, lampAt); g.restore();
+  const haze = soft(t, 0.56, 0.66) * (1 - soft(t, 0.78, 0.86));
+  if (b.seen > 0.01) aboard(b, w, left, late);
+  // mist on the water; while he is away it is thick where he went in and where he comes out. The wind takes some of it along
+  near(15, () => { seed(25); for (let i = 0; i < 16; i++) { const x = (((rnd() * 900 + w * (1.2 + rnd() * 2) + SKYWIND[5].ox * 0.3) % 900) + 900) % 900 - 100, y = 446 + rnd() * 26; mist(x, y, 90 + rnd() * 120, 14 + rnd() * 10, 0.16); } for (let i = 0; i < 11; i++) { const x = 30 + i * 47 + Math.sin(w * 0.13 + i) * 18; mist(x, 468 + off(12), 90 + rnd() * 50, 22 + rnd() * 14, haze * 0.3); } });
+  if (b.seen > 0.01 && b.seen < 0.95 && lampAt) glow(lampAt[0], b.y - 26 + lift(b.y), 46, "255,196,110", 0.3 * soft(b.seen, 0, 0.3));
+  near(40, () => reeds(w));
 }
-function aboard(B, w, left) {
-  const s = mix(0.56, 1.24, clamp((B.y - 482) / 110)), turn = (B.bow < 0 ? -1 : 1) * Math.max(0.42, Math.abs(B.bow)), x = B.x + Math.sin(w * 0.31) * 2.5, y = B.y + Math.sin(w * 0.9) * 1.3 * s, roll = Math.sin(w * 0.75 + 1) * 0.022; let at;
+function aboard(b, w, left, late) {
+  const s = b.s, seen = b.seen, x = b.x + Math.sin(w * 0.31) * 2.5 + slide(b.y), y = b.y + Math.sin(w * 0.9) * 1.3 * s - b.heave + lift(b.y), roll = Math.sin(w * 0.75 + 1) * 0.022 + b.roll; let at;
   // drawn on a sheet of its own, twice as large, so that mist can thin it and the water mirror it
-  on(crew, () => { g.setTransform(2, 0, 0, 2, 200, 200); g.rotate(roll); at = boat(B.act, B.k, w, left); }); g.globalAlpha = 1;
-  const put = (a) => { g.globalAlpha = a; g.drawImage(crew, -100, -100, 190, 150); g.globalAlpha = 1; }, L = [x + at.lamp[0] * s * turn, y + at.lamp[1] * s];
-  // its mirror, in strips that slide
-  g.save(); g.translate(x, y + 3 * s); g.scale(s * turn, s); for (let i = 0; i < 26; i++) { g.globalAlpha = 0.5 * B.seen * (1 - i / 27); g.drawImage(crew, 0, 210 - i * 5, 380, 5, -100 + Math.sin(i * 0.9 - w * 1.6) * (0.6 + i * 0.16), 1 + i * 2.1, 190, 2.1); } g.restore();
-  seed(31); for (let i = 0; i < 15; i++) { const l = (17 - i * 0.5) * s, q = 0.6 + 0.4 * Math.sin(w * 2 + i * 1.7); thin(L[0] - l / 2 + Math.sin(i * 1.3 - w * 1.4) * 4 * s + off(3), y + (12 + i * 5.2) * s, l, 1.5 * s, "#ffbf6a", (0.6 - i * 0.037) * q * B.seen * at.lit); } g.globalAlpha = 1;
+  on(crew, () => { g.setTransform(2, 0, 0, 2, 200, 200); g.rotate(roll); at = boat(b, w, left); }); g.globalAlpha = 1;
+  const turnBy = ([a, v]) => [a * Math.cos(roll) - v * Math.sin(roll), a * Math.sin(roll) + v * Math.cos(roll)], lamp = turnBy(at.lamp), L = [x + lamp[0] * s, y + lamp[1] * s];
+  // its mirror, in strips that slide, and more where a wave runs
+  g.save(); g.translate(x, y + 3 * s); g.scale(s, s); for (let i = 0; i < 26; i++) { const v = wave(b.x, b.y + (6 + i * 2.1) * s); g.globalAlpha = 0.5 * seen * (1 - i / 27); g.drawImage(crew, 0, clamp(210 - i * 5 + v[2] * 30, 0, 295), 400, 5, -100 + Math.sin(i * 0.9 - w * 1.6) * (0.6 + i * 0.16) + clamp(v[1] * 46, -24, 24), 1 + i * 2.1, 200, 2.1); } g.restore();
+  seed(31); for (let i = 0; i < 15 + Math.round(late * 5); i++) { const l = (17 - i * 0.5) * s, q = 0.6 + 0.4 * Math.sin(w * 2 + i * 1.7), Y = y + (12 + i * 5.2) * s, v = wave(L[0] - slide(Y), Y); thin(L[0] - l / 2 + Math.sin(i * 1.3 - w * 1.4) * 4 * s + off(3) + clamp(v[1] * 60, -34, 34), Y - v[0] * 3, l * (1 - Math.min(0.5, Math.abs(v[2]))), 1.5 * s, "#ffbf6a", (0.6 + late * 0.15 - i * 0.034) * q * seen * at.lit); } g.globalAlpha = 1;
   // rings where the oar or the float touches, and the wake
-  const rings = (px, py, n, sp, a) => { for (let i = 0; i < n; i++) { const u = ((w * sp + i / n) % 1), R = 3 + u * 20; g.globalAlpha = a * (1 - u) * B.seen; g.strokeStyle = "#b9cede"; g.lineWidth = 0.9; g.beginPath(); g.ellipse(x + px * s * turn, y + py * s, R * s, R * 0.26 * s, 0, 0, TAU); g.stroke(); } g.globalAlpha = 1; };
-  if (at.blade) rings(at.blade[0], 15, 2, 0.8, 0.6); if (at.float) rings(at.float[0], 13, at.bite ? 3 : 2, at.bite ? 0.9 : 0.22, at.bite ? 0.7 : 0.35); if (B.act === "row") for (let i = 0; i < 6; i++) thin(x + turn * s * (-58 - i * 13) - 9, y + (7 + (i % 2 ? 1 : -1) * i * 1.5) * s, 20 * s, 0.9, "#b9cede", 0.38 * B.k * B.seen * (1 - i / 7)); g.globalAlpha = 1;
-  glow(...L, 82 * s, "255,186,92", 0.62 * at.lit * B.seen); g.save(); g.translate(x, y); g.scale(s * turn, s); put(B.seen); g.restore(); glow(...L, 20 * s, "255,226,160", 0.8 * at.lit * B.seen);
-}
-/** The option: twelve windows on the far shore, and one goes dark with every twelfth of the time. */
-const HOUSES = [[92, 15, 2], [116, 19, 1], [140, 14, 2], [171, 24, 1], [194, 16, 2], [486, 17, 2], [512, 14, 1], [540, 18, 1]], SLEEP = [7, 2, 10, 5, 0, 9, 3, 11, 6, 1, 8, 4];
-function hamlet(t, w) {
-  const wins = []; HOUSES.forEach(([x, h, n], i) => { const W = n * 7 + 7; for (let j = 0; j < n; j++) wins.push([x + (j - (n - 1) / 2) * 8, 451 - h * 0.42, i]); still("h" + i, () => { seed(90 + i); const b = [[x - W / 2, 453], [x - W / 2, 453 - h * 0.72], [x, 453 - h * 1.35], [x + W / 2, 453 - h * 0.72], [x + W / 2, 453]]; fill(b, "#070b0f"); line(seg(b[1], b[2], b[3]), 0.9, SKY, 0.45, 1); if (i === 3) { fill([[x - 4, 430], [x - 4, 411], [x, 398], [x + 4, 411], [x + 4, 430]], "#070b0f"); line(seg([x - 4, 411], [x, 398], [x + 4, 411]), 0.9, SKY, 0.45, 1); } }); });
-  wins.forEach(([x, y], i) => { const a = 1 - soft(t * 12, SLEEP[i] + 0.82, SLEEP[i] + 1), f = 0.85 + 0.15 * Math.sin(w * 1.7 + i * 2.1); g.fillStyle = "#171a1c"; g.fillRect(x - 1.6, y - 2, 3.2, 4); if (a <= 0) return; g.globalAlpha = a; g.fillStyle = "#ffcb7a"; g.fillRect(x - 1.6, y - 2, 3.2, 4); glow(x, y, 12, "255,186,92", 0.45 * a * f); for (let k = 0; k < 6; k++) thin(x - 3 + Math.sin(k * 1.9 - w) * 1.5, 458 + k * 4, 6, 1.1, "#ffbf6a", a * f * (0.5 - k * 0.07)); g.globalAlpha = 1; });
+  const rings = (px, py, n, sp, a) => { for (let i = 0; i < n; i++) { const u = (w * sp + i / n) % 1, R = 3 + u * 20; g.globalAlpha = a * (1 - u) * seen; g.strokeStyle = "#b9cede"; g.lineWidth = 0.9; g.beginPath(); g.ellipse(x + px * s, y + py * s, R * s, R * 0.26 * s, 0, 0, TAU); g.stroke(); } g.globalAlpha = 1; }, c = Math.cos(b.th);
+  if (at.blade) rings(at.blade[0], 15, 2, 0.8, 0.6); if (at.float) rings(at.float[0], 13, at.bite ? 3 : 2, at.bite ? 0.9 : 0.22, at.bite ? 0.7 : 0.35); if (b.row > 0.1) for (let i = 0; i < 6; i++) thin(x + c * s * (-58 - i * 13) - 9, y + (7 + (i % 2 ? 1 : -1) * i * 1.5) * s, 20 * s, 0.9, "#b9cede", 0.38 * b.row * Math.abs(c) * seen * (1 - i / 7)); g.globalAlpha = 1;
+  glow(...L, (82 + late * 34) * s, "255,186,92", (0.62 + late * 0.12) * at.lit * seen); g.globalAlpha = seen; g.drawImage(crew, x - 100 * s, y - 100 * s, 200 * s, 150 * s); g.globalAlpha = 1; glow(...L, 20 * s, "255,226,160", 0.8 * at.lit * seen);
 }
 
-const main = document.querySelector("main"), T = document.getElementById("t"), play = document.getElementById("play"), make = (k, s) => Object.assign(document.createElement(k), s && { textContent: s });
-const views = [["A. Over the lake", "The lit part of the moon is what’s left. The one in the boat has a night of their own: rows a little, drifts, fishes, turns back, sits among the reeds, is lost in the mist for a while.", false], ["A, with a village (an option)", "The same night, with twelve windows on the far shore. One goes dark with every twelfth of the time: five minutes of an hour.", true]].map(([n, says, village]) => { const f = make("figure"), c = make("canvas"), cap = make("figcaption"); c.width = c.height = 1000; c.setAttribute("role", "img"); c.setAttribute("aria-label", n); cap.append(make("strong", n), make("span", says)); f.append(c, cap); main.append(f); return { c, x: c.getContext("2d"), village, seen: false }; });
-const calm = matchMedia("(prefers-reduced-motion: reduce)"); let at = Number(T.value) / 100, playing = false, last = 0, clock = 40, cost = 0;
-function draw() { const a = performance.now(); for (const v of views) if (v.seen) { g = v.x; g.setTransform(RES, 0, 0, RES, 0, 0); g.globalAlpha = 1; moonLake(at, clock, v.village); } cost = mix(performance.now() - a, cost, 0.9); }
+const c = document.querySelector("canvas"), X = c.getContext("2d"), T = document.getElementById("t"), play = document.getElementById("play");
+const calm = matchMedia("(prefers-reduced-motion: reduce)"); let at = Number(T.value) / 100, wasAt = at, seen = true, playing = false, last = 0, drawn = 0, clock = 40, cost = 0, owed = 0;
+function draw() { const a = performance.now(); g = X; g.setTransform(RES, 0, 0, RES, 0, 0); g.globalAlpha = 1; moonLake(at, clock); cost = performance.now() - a; }
 function says() { const l = Math.round((1 - at) * 60); document.getElementById("o").textContent = `${60 - l}m of 1h · ${l}m left`; }
 const press = (on) => { playing = on; play.textContent = on ? "Stop" : "Play"; play.setAttribute("aria-pressed", String(on)); };
-/** Thirty times a second, and with less motion asked for only when the time moves. */
-function tick(now) { requestAnimationFrame(tick); const d = now - last; if (d < 31) return; last = now; const s = Math.min(d, 100) / 1000; if (playing) { at = Math.min(1, at + s / 60); T.value = String(at * 100); says(); if (at === 1) press(false); } if (calm.matches && !playing) return; if (!calm.matches) clock += s; draw(); }
-T.addEventListener("input", () => { press(false); at = Number(T.value) / 100; says(); draw(); });
+/** Thirty pictures a second, sixty while something you started still moves; with less motion asked for, only then and when the time moves. */
+function tick(now) {
+  requestAnimationFrame(tick); const d = Math.min(now - last, 100) / 1000; last = now; if (!seen) return;
+  if (playing) { at = Math.min(1, at + d / 60); T.value = String(at * 100); says(); if (at === 1) press(false); }
+  const busy = astir(), still = calm.matches; if (still && !playing && !busy) return; if (!still) clock += d; else if (BOAT.row) clock += d;
+  owed = Math.min(owed + d, 0.05); while (owed >= 1 / 60) { live(1 / 60, at, clock, false); owed -= 1 / 60; }
+  if (!busy && now - drawn < 31) return; drawn = now; draw();
+}
+T.addEventListener("input", () => { press(false); const far = Math.abs(Number(T.value) / 100 - at) > 0.012 || calm.matches; at = Number(T.value) / 100; says(); if (far) live(1 / 60, at, clock, true); draw(); });
 play.addEventListener("click", () => { if (!playing && at === 1) at = 0; press(!playing); });
-new IntersectionObserver((es) => { for (const e of es) views.find((v) => v.c === e.target).seen = e.isIntersecting; draw(); }).observe(views[0].c);
-new IntersectionObserver((es) => { for (const e of es) views[1].seen = e.isIntersecting; draw(); }).observe(views[1].c);
-says(); requestAnimationFrame(tick);
+
+// ---- the pointer. Over the sky it is wind, over the lake a hand in the water, on the boat a grip
+const spot = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 700, ((e.clientY - r.top) / r.height) * 700]; };
+const onBoat = (x, y) => BOAT.seen > 0.25 && Math.abs(x - BOAT.x - slide(BOAT.y)) < 62 * BOAT.s + 6 && y > BOAT.y - 50 * BOAT.s && y < BOAT.y + 16 * BOAT.s + 4;
+function moved(e) {
+  const [x, y] = spot(e), dt = clamp((e.timeStamp - HAND.at) / 1000, 0.004, 0.08), fresh = HAND.here && e.timeStamp - HAND.at < 160, vx = fresh ? (x - HAND.x) / dt : 0, vy = fresh ? (y - HAND.y) / dt : 0, v = Math.hypot(vx, vy), from = [HAND.x, HAND.y]; Object.assign(HAND, { x, y, at: e.timeStamp, here: true });
+  if (!calm.matches) { EYE.tx = clamp((x - 350) / 350, -1, 1); EYE.ty = clamp((y - 350) / 350, -1, 1); }
+  if (BOAT.held) { BOAT.held = { x: x - slide(BOAT.y) + BOAT.grip[0], y: y + BOAT.grip[1] }; return; }
+  c.style.cursor = onBoat(x, y) ? "grab" : ""; if (!fresh) return;
+  if (y > 458) { if (calm.matches && !HAND.down) return; const n = Math.min(12, Math.max(1, Math.round(Math.hypot(x - from[0], y - from[1]) / 9))), f = clamp(v / 2600, 0.01, 0.2) * (HAND.down ? 2.6 : 1); if (v > 15) for (let i = 1; i <= n; i++) dip(mix(from[0], x, i / n) - slide(y), mix(from[1], y, i / n) - lift(y), HAND.down ? 3.4 : 2.6, (i % 2 ? 1 : -0.55) * f * (n > 3 ? 0.8 : 1)); }
+  else if (v > 120 && !calm.matches) { const blow = Math.min(v, 2600); gust = clamp(gust + vx * 0.03, -420, 420); SKYWIND.forEach((s, b) => { const [cx, cy] = cloudAt(b, clock); let near = 0; for (let i = 0; i < 10; i++) { const dx = cx + 20 + i * 54 - x, dy = cy + 45 + s.y[i] - y, q = Math.exp(-((dx / 110) ** 2) - (dy / 60) ** 2); near = Math.max(near, q); s.vy[i] += q * (vy * 0.06 + (Math.sign(dy) || 1) * blow * 0.03 + (vx * dx * 0.0005)); } s.v = clamp(s.v + vx * 0.02 * near + vx * 0.0015, -240, 240); }); }
+}
+c.addEventListener("pointermove", (e) => { for (const p of e.getCoalescedEvents?.().slice(-1) ?? [e]) moved(p); });
+c.addEventListener("pointerdown", (e) => {
+  moved(e); HAND.down = true; c.setPointerCapture(e.pointerId); const { x, y } = HAND;
+  if (onBoat(x, y)) { const bx = BOAT.x + slide(BOAT.y); BOAT.grip = [bx - x, BOAT.y - y]; BOAT.held = { x: BOAT.x, y: BOAT.y }; c.style.cursor = "grabbing"; dip(BOAT.x, BOAT.y + 6, 5, 0.2); return; }
+  if (y > 458) { dip(x - slide(y), y - lift(y), 4.2, -1.5); const dx = BOAT.x + slide(BOAT.y) - x, dy = BOAT.y - y, d = Math.hypot(dx, dy * 2); if (d < 190 && BOAT.seen > 0.25) { const f = 46 * (1 - d / 190); BOAT.vx += (dx / (d || 1)) * f; BOAT.vy += (dy / (d || 1)) * f * 0.5; BOAT.idle = 0; } }
+});
+const gone = () => { HAND.down = false; BOAT.held = null; c.style.cursor = ""; };
+c.addEventListener("pointerup", (e) => { gone(); if (e.pointerType !== "mouse") { HAND.here = false; EYE.tx = EYE.ty = 0; } }); c.addEventListener("pointercancel", () => { gone(); HAND.here = false; EYE.tx = EYE.ty = 0; }); c.addEventListener("pointerleave", () => { if (HAND.down) return; HAND.here = false; EYE.tx = EYE.ty = 0; });
+new IntersectionObserver((es) => { seen = es.at(-1).isIntersecting; }).observe(c);
+live(1 / 60, at, clock, true); says(); draw(); requestAnimationFrame(tick);
 </script>
 </body>
 </html>

@@ -11,6 +11,7 @@ import { MENU_EVENT, OPEN_EVENT } from "@/lib/desktop-events";
 import { inDesktopApp } from "@/lib/plan-store";
 import { InstallButton } from "./install-prompt";
 import { CalendarExportDialog } from "./calendar-export-dialog";
+import { CalendarImportDialog } from "./calendar-import-dialog";
 import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
@@ -67,6 +68,8 @@ export function Header({
   // the name reaches the plan after a pause in typing (use-draft-text.ts)
   const planName = useDraftText(inputs.name, (v) => update((d) => void (d.name = v), "plan-name"));
   const [icsOpen, setIcsOpen] = useState(false);
+  const [icsIn, setIcsIn] = useState(false);
+  const [dropped, setDropped] = useState<File | null>(null);
   const [notionOpen, setNotionOpen] = useState(false);
   const branch = tree.currentBranch;
   const offMain = !isMain(branch);
@@ -93,6 +96,10 @@ export function Header({
       // the command palette (commands.ts)
       if (id === "branches") latest.current.onOpenBranches();
       if (id === "ics") setIcsOpen(true);
+      if (id === "ics-in") {
+        setDropped(null);
+        setIcsIn(true);
+      }
       if (id === "notion") setNotionOpen(true);
       if (id === "plan-clear") latest.current.clearPlan();
       if (id.startsWith("example-")) latest.current.loadExample(id.slice(8));
@@ -106,6 +113,30 @@ export function Header({
       window.removeEventListener(OPEN_BRANCHES_EVENT, onBranches);
       window.removeEventListener(MENU_EVENT, onMenu);
       window.removeEventListener(OPEN_EVENT, onOpen);
+    };
+  }, []);
+
+  // a calendar's file dropped anywhere on the app (a browser would open it in the app's place, as any file dropped)
+  useEffect(() => {
+    const files = (e: DragEvent) => !e.defaultPrevented && !!e.dataTransfer?.types.includes("Files");
+    const onOver = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      const f = [...e.dataTransfer!.files].find((x) => /\.(ics|ical)$/i.test(x.name) || x.type === "text/calendar");
+      if (!f) return;
+      setDropped(f);
+      setIcsIn(true);
+    };
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
     };
   }, []);
 
@@ -147,6 +178,7 @@ export function Header({
       <div className="relative self-stretch">{showTutorialPrompt && onPlanLayout && <TutorialPrompt onBegin={onBeginTutorial} onHours={() => (onDismissTutorialPrompt(), runCommand("plan-hours-only"))} onDismiss={onDismissTutorialPrompt} />}</div>
       <WindowControls />
       <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
+      <Zone id="Header/CalendarImportDialog"><CalendarImportDialog open={icsIn} onOpenChange={setIcsIn} file={dropped} inputs={inputs} onImport={(m) => update(m)} /></Zone>
       <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
       <input
         ref={fileRef}

@@ -118,31 +118,33 @@ function focusables(row: Element): HTMLElement[] {
  */
 export function useKeylists() {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const a = actionOf(e, "list");
-      const dir = DIRS[a ?? ""];
-      if (!dir) return;
-      let t = e.target as HTMLElement | null;
-      if (!t) return;
-      // nothing focused: the focused panel, as if F6 had gone there
-      if (t === document.body || t === document.documentElement) {
-        const panel = document.querySelector<HTMLElement>("[data-panel][data-focused]") ?? areas()[0];
-        if (!panel) return;
-        t = panel;
-      }
-      if (t.closest("input, textarea, select, [contenteditable='true']")) return;
-      // a widget with arrows of its own (a menu, a slider, a grid…); from tabs, only up and down leave
-      if (t.closest(OWN_ARROWS) || (t.closest('[role="tablist"]') && (dir === "left" || dir === "right"))) return;
-      const g = t.closest(GROUPS);
-      if (g && inGroup(e, a!, g, t)) return;
-      const list = t.closest<HTMLElement>("[data-keylist]");
-      const done = list && t !== list ? inList(e, a!, list, t) : enter(e, a!, t);
-      if (!done && dir !== "first" && dir !== "last") nearest(e, t, dir);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", keylistKey);
+    return () => window.removeEventListener("keydown", keylistKey);
   }, []);
+}
+
+/** One key of it. For a list in a dialog, on the list: the dialog keeps the arrows from reaching the window. */
+export function keylistKey(e: KeyboardEvent) {
+  if (e.defaultPrevented) return;
+  const a = actionOf(e, "list");
+  const dir = DIRS[a ?? ""];
+  if (!dir) return;
+  let t = e.target as HTMLElement | null;
+  if (!t) return;
+  // nothing focused: the focused panel, as if F6 had gone there
+  if (t === document.body || t === document.documentElement) {
+    const panel = document.querySelector<HTMLElement>("[data-panel][data-focused]") ?? areas()[0];
+    if (!panel) return;
+    t = panel;
+  }
+  if (t.closest("input, textarea, select, [contenteditable='true']")) return;
+  // a widget with arrows of its own (a menu, a slider, a grid…); from tabs, only up and down leave
+  if (t.closest(OWN_ARROWS) || (t.closest('[role="tablist"]') && (dir === "left" || dir === "right"))) return;
+  const g = t.closest(GROUPS);
+  if (g && inGroup(e, a!, g, t)) return;
+  const list = t.closest<HTMLElement>("[data-keylist]");
+  const done = list && t !== list ? inList(e, a!, list, t) : enter(e, a!, t);
+  if (!done && dir !== "first" && dir !== "last") nearest(e, t, dir);
 }
 
 type Dir = "down" | "up" | "left" | "right" | "first" | "last";

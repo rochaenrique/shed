@@ -205,6 +205,13 @@ exports[`what each command does > give-up 1`] = `
 
 exports[`what each command does > graph-relayout 1`] = `[]`;
 
+exports[`what each command does > ics-in 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Import a calendar”"]",
+  "shows.focus: "nothing" → "button “Choose a file…”"",
+]
+`;
+
 exports[`what each command does > jump-colours 1`] = `
 [
   "app.layout.now: "plan" → "setup"",

@@ -21,6 +21,9 @@ describe("command palette", () => {
     expect(score("zzz", "Schedule")).toBe(0);
     expect(ranked(COMMANDS, "undo", (c) => [c.title, c.keywords])[0].id).toBe("undo-plan");
     expect(ranked(COMMANDS, "deshacer", (c) => [c.title, c.keywords])[0].id).toBe("undo-plan");
+    // a file to open is no view to open
+    expect(ranked(COMMANDS, "open events", (c) => [c.title, c.keywords]).map((c) => c.id)).not.toContain("ics-in");
+    expect(ranked(COMMANDS, "calendar import", (c) => [c.title, c.keywords])[0].id).toBe("ics-in");
   });
 
   it("reads a day to open", () => {

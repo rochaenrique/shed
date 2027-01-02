@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>The man: third round</title>
+<title>The man</title>
 <style>
   :root { color-scheme: dark; } * { box-sizing: border-box; }
   body { margin: 0 auto; padding: 16px; max-width: 1400px; background: #0c1013; color: #d8dee2; font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
@@ -13,6 +13,7 @@
   .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #0c1013; }
   input[type=range] { flex: 1; min-width: 200px; accent-color: #e0a02f; } output { min-width: 15ch; font-variant-numeric: tabular-nums; }
   button { font: inherit; color: inherit; background: #1a2126; border: 1px solid #38434a; border-radius: 8px; padding: 6px 12px; } button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  main > .best { grid-column: 1 / -1; width: 100%; max-width: min(1000px, 92vh); margin: 0 auto; } .best p { min-height: 4.4em; } main > h2 { grid-column: 1 / -1; font-size: 20px; margin: 26px 0 -14px; }
   figure { margin: 0; } figcaption { margin-top: 8px; max-width: 64ch; } strong { display: block; } figcaption span { color: #9aa5ac; }
 </style>
 </head>
@@ -315,6 +316,237 @@ function knight(t, C, R, { INK, HOT, BR }) {
   for (const s of [-1, 1]) { const e = thru([P(s * 4, -171), P(s * 10, -175), P(s * 17, -171), P(s * 10, -167.5)], true); fill(e, "#0b0f0c"); pen([...e, e[0]], 1.1, INK, 0.95, 1); fill(ring(...P(s * 10.5, -171), 2), HOT); pen(thru([P(s * 3, -179), P(s * 10, -183), P(s * 19, -178)]), 1.6, INK, 0.9, 1); pin(...P(s * 28, -164), 5.5);  } pen(thru([P(1, -176), P(-3, -160), P(0, -157.5), P(4, -159)]), 1.3, "#2a1c0c", 0.95, 1); const lips = thru([P(-8, -151), P(0, -153), P(8, -151), P(0, -148.5)], true); fill(lips, "#1c120a"); pen([...lips, lips[0]], 0.8, INK, 0.7, 1); pen(thru([P(0, -212), P(0, -205), P(0, -198)]), 1.2, INK, 0.9, 1);
 }
 
+// ==== THE MAN, FINAL: the page opens with the time, and behind him is a movement as in a watch. Every wheel is turned by another.
+// ---- the movement: each arbor carries wheels; `z` is the floor a wheel is on. Two wheels that touch have teeth of one size (`m`) and stand a + b apart
+const ARB = [], COGS = [], MESH = [], deg = (d) => (d / 360) * TAU;
+const arbor = (id, name, x, y, k) => (ARB.push({ id, name, x, y, k }), ARB.at(-1)), arb = (id) => ARB.find((a) => a.id === id);
+const cog = (id, on, n, m, z, o = {}) => (COGS.push({ id, on: arb(on), n, m, z, r: (n * m) / 2, off: 0, ...o }), COGS.at(-1)), cogOf = (id) => COGS.find((c) => c.id === id);
+/** A new arbor beside an old one: `by` turns its wheel. `back`: it's the new one that drives. */
+function next(id, name, by, dir, n, o = {}, back = false) {
+  const a = cogOf(by), d = a.r + (n * a.m) / 2, q = deg(dir), b = arbor(id, name, a.on.x + Math.cos(q) * d, a.on.y + Math.sin(q) * d, (-a.on.k * a.n) / n), c = cog(id + "1", id, n, a.m, a.z, o);
+  c.off = meshed(a.off, a.n, n, q); MESH.push({ a: back ? c : a, b: back ? a : c, q }); return c;
+}
+const RED = { f: "#8a4a2a", hi: "#e8a070", c: "#ffd2ae" }, BRASS = { f: "#8a6029", hi: "#e0ab55", c: "#ffe6b0" }, PALE = { f: "#9a7b45", hi: "#f0cf8a", c: "#fff0c8" }, STEEL = { f: "#4a5a60", hi: "#a9c4cc", c: "#e4f2f4" };
+// how many turns each makes for one of the escape wheel: the train is worked out from the middle, both ways
+arbor("centre", "Centre wheel", 0, 0, -1 / 27); cog("centre2", "centre", 60, 2.9, 2, { ...BRASS, arms: 5, swirl: 0.55 }); cog("centre1", "centre", 18, 3, 1, { ...STEEL, pin: true });
+next("barrel", "Mainspring barrel", "centre1", 150, 72, { ...BRASS, drum: true }, true);
+next("third", "Third wheel", "centre2", -48, 20, { ...STEEL, pin: true }); cog("third2", "third", 54, 2.6, 3, { ...PALE, arms: 6 });
+next("fourth", "Fourth wheel", "third2", 40, 18, { ...STEEL, pin: true }); cog("fourth2", "fourth", 48, 2.4, 4, { ...RED, arms: 5, swirl: -0.5 });
+next("escape", "Escape wheel", "fourth2", 82, 16, { ...STEEL, pin: true });
+// the small train that leads out of the circle, to a fan that the air holds back
+next("side", "Side wheel", "centre2", -128, 40, { ...PALE, arms: 5 }); cog("side2", "side", 52, 2.3, 3, { ...RED, arms: 6, swirl: 0.5 });
+next("rim", "Wheel at the edge", "side2", -134, 30, { ...BRASS, arms: 4 });
+next("out", "First small wheel", "rim1", -141, 16, { ...STEEL, pin: true }); cog("out2", "out", 32, 1.5, 4, { ...BRASS, arms: 5 });
+next("small", "Second small wheel", "out2", -62, 12, { ...STEEL, pin: true }); cog("small2", "small", 28, 1.4, 5, { ...PALE, arms: 4, swirl: 0.5 });
+next("fly", "The fan", "small2", -14, 10, { ...STEEL, pin: true });
+const ESC = { r: 36, n: 15, on: arb("escape"), dir: deg(125) }, FORK = { x: ESC.on.x + Math.cos(ESC.dir) * (ESC.r / Math.cos(deg(30))), y: ESC.on.y + Math.sin(ESC.dir) * (ESC.r / Math.cos(deg(30))) }, BAL = { x: FORK.x + Math.cos(ESC.dir) * 53, y: FORK.y + Math.sin(ESC.dir) * 53, r: 50 };
+// winding: these two stand still unless you turn the crown (the ratchet is held by its click)
+const RAT = { x: arb("barrel").x, y: arb("barrel").y, n: 30, m: 1.9 }, CROWN = { n: 18, m: 1.9, x: RAT.x - 24 * 1.9, y: RAT.y };
+/** What turns what, from the spring on. */
+const DRIVES = Object.fromEntries(ARB.map((a) => [a.id, MESH.filter((m) => m.a.on === a).map((m) => m.b.on)]));
+const BEATS = 3, train = { extra: 0, v: 0, goal: 0, held: null, wind: 0, hover: null, glow: {}, lift: 0, near: 0 };
+/** Turns of the escape wheel: half a tooth for each beat. */
+const phase = (c) => beat(c * BEATS) / (2 * ESC.n) + train.extra;
+
+// ---- drawing it: a sheet for each wheel, with open windows so that the floors below are seen
+const RES = 2.6, sheet4 = (key, s, draw) => sheetOf("4" + key, s, draw, RES);
+const poly = (p) => { p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+function windows(h, rim, arms, w, swirl) { const out = []; for (let i = 0; i < arms; i++) { const a = (i / arms) * TAU, b = ((i + 1) / arms) * TAU, tw = (v) => swirl * Math.sin(((v - h) / (rim - h)) * Math.PI), e = (v) => Math.asin(Math.min(0.9, (w * (1 + 0.7 * Math.pow(Math.abs((v - h) / (rim - h) - 0.5) * 2, 3))) / v)), p = [], N = 14; for (let j = 0; j <= N; j++) { const v = mix(h, rim, j / N), q = a + e(v) + tw(v); p.push([Math.cos(q) * v, Math.sin(q) * v]); } for (let j = 1; j < N; j++) { const q = mix(a + e(rim), b - e(rim), j / N); p.push([Math.cos(q) * rim, Math.sin(q) * rim]); } for (let j = N; j >= 0; j--) { const v = mix(h, rim, j / N), q = b - e(v) + tw(v); p.push([Math.cos(q) * v, Math.sin(q) * v]); } for (let j = 1; j < N; j++) { const q = mix(b - e(h), a + e(h), j / N); p.push([Math.cos(q) * h, Math.sin(q) * h]); } out.push(p); } return out; }
+function cogShape(c) { const e = teeth(c.n, c.m), rim = c.r - 1.15 * c.m - Math.max(2.6, c.r * 0.085), h = Math.max(4.5, c.r * 0.2); return { e, rim, h, holes: c.drum ? [ring(0, 0, c.r - 15)] : c.pin ? [] : windows(h, rim, c.arms, Math.max(1.3, c.r * 0.036), c.swirl ?? 0) }; }
+const metal = (r, f, hi) => { const s = g.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r * 1.05); s.addColorStop(0, hi); s.addColorStop(0.55, f); s.addColorStop(1, f); return s; };
+const cogSheet = (c) => sheet4("c" + c.id, c.r + 2 * c.m + 3, () => {
+  const { e, rim, h, holes } = cogShape(c), body = () => { g.beginPath(); poly(e); holes.forEach(poly); }; seed(c.n * 7 + 3); body(); g.fillStyle = metal(c.r, c.f, c.hi); g.fill("evenodd");
+  // turned on a lathe: fine rings, and the pen's shading over them
+  g.save(); body(); g.clip("evenodd"); g.strokeStyle = c.hi; for (let v = 2; v < c.r; v += 1.7) { g.globalAlpha = 0.1 + rnd() * 0.16; g.lineWidth = 0.6; g.beginPath(); g.arc(0, 0, v, 0, TAU); g.stroke(); } g.restore(); g.globalAlpha = 1;
+  g.save(); body(); g.clip("evenodd"); shade(ring(0, 0, c.r + c.m), { ang: 0.8, gap: 4.6, c: "#1a0f06", a: 0.34, w: 0.9 }); g.restore();
+  outline(e, 1.05, c.c, 0.95); holes.forEach((p) => outline(p, 0.9, c.c, 0.85)); if (!c.pin && !c.drum) { outline(ring(0, 0, rim + 2), 0.6, c.c, 0.4); outline(ring(0, 0, h * 0.72), 0.8, c.c, 0.7); } if (c.pin) { outline(ring(0, 0, c.r - 1.9 * c.m), 0.8, c.c, 0.7); fill(ring(0, 0, c.r * 0.45), "#1c2427", 0.5); outline(ring(0, 0, c.r * 0.45), 0.8, c.c, 0.8); }
+  if (c.drum) for (let i = 0; i < 12; i++) { const q = (i / 12) * TAU; fill(ring(Math.cos(q) * (c.r - 9.5), Math.sin(q) * (c.r - 9.5), 1.7), "#1a0f06", 0.9); }
+});
+/** Its shadow, and how it looks when it goes too fast for the eye. */
+const shadowOf = (c) => sheet4("s" + c.id, c.r + 2 * c.m + 10, () => { const { e, holes } = cogShape(c), far = 4000; g.shadowColor = "#000"; g.shadowBlur = 9; g.shadowOffsetX = far * RES; g.translate(-far, 0); g.beginPath(); poly(e); holes.forEach(poly); g.fill("evenodd"); });
+const blurOf = (c) => sheet4("b" + c.id, c.r + 2 * c.m + 3, () => { const { rim, h } = cogShape(c); g.beginPath(); g.arc(0, 0, c.r + c.m * 0.9, 0, TAU); g.fillStyle = c.f; g.globalAlpha = 0.45; g.fill(); g.globalAlpha = 0.5; g.beginPath(); g.arc(0, 0, c.r - c.m, 0, TAU); g.arc(0, 0, c.drum ? c.r - 15 : rim, 0, TAU, true); g.fill(); g.beginPath(); g.arc(0, 0, h, 0, TAU); g.fill(); for (const v of [c.r + c.m * 0.8, c.r - c.m, rim, h]) { g.globalAlpha = 0.55; g.strokeStyle = c.hi; g.lineWidth = 0.9; g.beginPath(); g.arc(0, 0, v, 0, TAU); g.stroke(); } g.globalAlpha = 1; });
+const litOf = (c) => sheet4("l" + c.id, c.r + 2 * c.m + 12, () => { const { e } = cogShape(c); g.beginPath(); poly(e); g.shadowColor = "#ffb45e"; g.shadowBlur = 16; g.strokeStyle = "#ffe2ac"; g.lineWidth = 1.5; g.stroke(); g.stroke(); g.globalAlpha = 0.16; g.fillStyle = "#ffcf85"; g.fill(); });
+const escSheet = () => sheet4("esc", 42, () => { seed(5); const R = ESC.r, p = []; for (let i = 0; i < 15; i++) { const q = (i / 15) * TAU, at = (r, d) => p.push([Math.cos(q + d) * r, Math.sin(q + d) * r]); at(R - 11, -0.27); at(R - 9, -0.15); at(R - 1.2, -0.085); at(R + 0.6, -0.01); at(R - 1.5, 0.008); at(R - 9, -0.075); } const w = windows(8, R - 15, 5, 1.5, 0.3), b = () => { g.beginPath(); poly(p); w.forEach(poly); }; b(); g.fillStyle = metal(R, STEEL.f, STEEL.hi); g.fill("evenodd"); outline(p, 1, STEEL.c, 0.95); w.forEach((h) => outline(h, 0.8, STEEL.c, 0.8)); });
+const jewel = (x, y, r = 4.4) => { fill(ring(x, y, r + 2.4), "#e2b25c"); outline(ring(x, y, r + 2.4), 0.8, "#3a250f", 0.9); g.fillStyle = (() => { const s = g.createRadialGradient(x - r * 0.3, y - r * 0.4, 0.3, x, y, r); s.addColorStop(0, "#ff9a9a"); s.addColorStop(0.45, "#c0243c"); s.addColorStop(1, "#5c0c1c"); return s; })(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); fill(ring(x, y, r * 0.32), "#f4ece0"); };
+const screw = (x, y, r = 4, a = rnd() * 3) => { fill(ring(x + 0.8, y + 1.2, r), "#000", 0.5); fill(ring(x, y, r), "#3d5f86"); g.fillStyle = metal(r, "#2f4f78", "#9cc2ea"); g.save(); g.translate(x, y); g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); g.rotate(a); g.fillStyle = "#0d1624"; g.fillRect(-r, -0.55, 2 * r, 1.1); g.restore(); outline(ring(x, y, r), 0.7, "#cfe4ff", 0.7); };
+/** A bridge: a slim arm from the edge to a pivot, its sides cut at a slant. */
+function bridge(pts, w, screws = []) { const p = limb(pts, w), q = limb(pts, w.map((v) => Math.max(0.6, v - 2.1))); g.save(); g.shadowColor = "rgba(0,0,0,.85)"; g.shadowBlur = 12; g.shadowOffsetX = 5; g.shadowOffsetY = 8; fill(p, "#6e5a38"); g.restore(); const e = pts[0], f = pts.at(-1); g.fillStyle = grad(...e, ...f, [0, "#5b4a2e"], [0.5, "#b0935c"], [1, "#7d683f"]); path(p); g.fill(); g.save(); path(q); g.clip(); for (let i = -40; i < 60; i++) { g.globalAlpha = i % 2 ? 0.16 : 0.05; g.fillStyle = "#fff2cf"; g.fillRect(-350 + i * 12, -350, 6, 700); } g.restore(); g.globalAlpha = 1; outline(p, 1.1, "#ffe9bd", 0.95); outline(q, 0.6, "#2a1c0c", 0.7); screws.forEach(([x, y, r]) => screw(x, y, r)); }
+
+/** Kept on a canvas of its own and drawn again only when `sig` changes. */
+const SIZE = 1400; function kept4(key, sig, draw) { const k = kept["4k" + key] ??= Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE, sig: null }); if (k.sig !== sig) { const was = g; k.sig = sig; g = k.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, SIZE, SIZE); g.setTransform(SIZE / 700, 0, 0, SIZE / 700, 0, 0); draw(); g = was; } return k; }
+const show4 = (k) => g.drawImage(k, 0, 0, 700, 700);
+
+const MID = [350, 350], RAD = 250, INK4 = "#f0d9ab", PAGE = "#241c13";
+/** What is under the page, in the movement's own measures (its middle is 0, 0). `t` only lets the spring run down. */
+function movement(t, c, lit) {
+  const ph = phase(c), speed = Math.abs(train.v) + BEATS / 30, turn = (x) => (x.on.k * ph * TAU + x.off) % TAU;
+  g.drawImage(kept4("plate", 1, () => { g.translate(350, 350); seed(14); g.fillStyle = "#140e08"; g.fillRect(-350, -350, 700, 700);
+    // the plate: small polished circles over each other, darker where it is cut out
+    for (let y = -260; y < 260; y += 13) for (let x = -260; x < 260; x += 13) { const X = x + ((y / 13) & 1 ? 6.5 : 0); g.globalAlpha = 0.1 + rnd() * 0.05; g.strokeStyle = "#c79a58"; g.lineWidth = 0.6; for (const r of [8, 5.5, 3]) { g.beginPath(); g.arc(X, y, r, 0, TAU); g.stroke(); } } g.globalAlpha = 1;
+    for (const [a, r] of [["barrel", 99], ["third", 60], ["fourth", 48], ["side", 50]]) { const b = arb(a); fill(ring(b.x, b.y, r), "#0a0704", 0.85); outline(ring(b.x, b.y, r), 1, "#8a6a3c", 0.8); outline(ring(b.x, b.y, r - 4), 0.6, "#8a6a3c", 0.45); } fill(ring(BAL.x, BAL.y, 58), "#0a0704", 0.85); outline(ring(BAL.x, BAL.y, 58), 1, "#8a6a3c", 0.8);
+    outline(ring(0, 0, 243), 1, "#a07a44", 0.7); outline(ring(0, 0, 234), 0.7, "#a07a44", 0.5); for (let i = 0; i < 12; i++) { const q = (i / 12) * TAU + 0.13; screw(Math.cos(q) * 238.5, Math.sin(q) * 238.5, 2.6); }
+  }), -350, -350, 700, 700);
+  const drawCog = (x) => { const a = turn(x), tooth = (Math.abs(x.on.k) * speed * x.n) / 60, fast = clamp((tooth - 0.28) * 3); put(shadowOf(x), x.on.x + 2 + x.z, x.on.y + 3 + 1.6 * x.z, a, 0.75); if (fast < 1) put(cogSheet(x), x.on.x, x.on.y, a, 1 - fast); if (fast > 0) put(blurOf(x), x.on.x, x.on.y, a, fast); const l = lit?.[x.on.id] ?? 0; if (l > 0.01) put(litOf(x), x.on.x, x.on.y, a, l); };
+  const spring = () => { const b = arb("barrel"), k = kept["4spring"] ??= Object.assign(document.createElement("canvas"), { width: 520, height: 520, half: 100, at: -1 }), at = Math.round(t * 200) / 200; if (k.at !== at) { const was = g; k.at = at; g = k.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 520, 520); g.setTransform(2.6, 0, 0, 2.6, 260, 260); const N = 11, w = 2.55, p = [], tight = (v) => 17 + v * N * w, loose = (v) => 91 - (1 - v) * N * w; for (let i = 0; i <= 700; i++) { const v = i / 700, r = mix(tight(v), loose(v), at * (0.86 + 0.14 * v)), q = v * TAU * (N + (1 - at) * 3); p.push([Math.cos(q) * r, Math.sin(q) * r]); } for (const [c2, lw, al] of [["#000", 3.6, 0.5], ["#8fb0bd", 1.7, 1], ["#e9f6fa", 0.5, 0.8]]) { g.strokeStyle = c2; g.lineWidth = lw; g.globalAlpha = al; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); } g.globalAlpha = 1; g = was; } put(k, b.x, b.y, turn(cogOf("barrel1"))); };
+  const floor = (z) => COGS.filter((x) => x.z === z && !OUTSIDE.has(x.on.id)).forEach(drawCog);
+  spring(); floor(1); floor(2);
+  // the escape wheel and its fork: a tooth rests on one stone, then half a tooth further on the other
+  put(sheet4("escs", 50, () => { g.shadowColor = "#000"; g.shadowBlur = 9; g.shadowOffsetX = 4000 * RES; g.translate(-4000, 0); g.beginPath(); g.arc(0, 0, ESC.r - 3, 0, TAU); g.arc(0, 0, 20, 0, TAU, true); g.fill(); }), ESC.on.x + 5, ESC.on.y + 8, 0, 0.7);
+  put(escSheet(), ESC.on.x, ESC.on.y, ((ph % 1) * TAU + ESC.dir + deg(30)) % TAU); if ((lit?.escape ?? 0) > 0.01) put(sheet4("escl", 56, () => { g.shadowColor = "#ffb45e"; g.shadowBlur = 16; g.strokeStyle = "#ffe2ac"; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, ESC.r + 2, 0, TAU); g.stroke(); g.stroke(); }), ESC.on.x, ESC.on.y, 0, lit.escape);
+  floor(3); floor(4);
+  const free = clamp(Math.abs(train.v) * 3), u = ((c * BEATS) % 2 + 2) % 2, side = (u < 1 ? 1 : -1) * (2 * clamp((u % 1) * 5) - 1), lean = side * 0.1 * (1 - free) * FORKSIGN;
+  put(sheet4("fork", 60, () => { // drawn pointing to the balance along +x, its pivot in the middle
+    seed(3); const H = ESC.r / Math.cos(deg(30)), Q = (s) => [-H + Math.cos(deg(30)) * (ESC.r + 1.2), s * Math.sin(deg(30)) * (ESC.r + 1.2)], body = (p, w) => { const l = limb(p, w); fill(l, "#5d6f76"); outline(l, 1, "#e4f2f4", 0.95); };
+    for (const s of [-1, 1]) { const [x, y] = Q(s); g.save(); g.translate(x, y); g.rotate(s * 0.22); g.fillStyle = "#c0243c"; g.fillRect(-4.6, -2.4, 9, 4.8); g.strokeStyle = "#ffb3b3"; g.lineWidth = 0.8; g.strokeRect(-4.6, -2.4, 9, 4.8); g.restore(); body([[0, 0], [x * 0.4 + 5, y * 0.55], [x + 3, y * 1.02]], [4.2, 3.6, 3]); } body([[0, 0], [22, 0], [38, 0]], [4, 2, 2.6]); for (const s of [-1, 1]) body([[37, 0], [41, s * 4], [46, s * 4.2]], [2, 2.1, 1]); fill(ring(0, 0, 5.4), "#5d6f76"); outline(ring(0, 0, 5.4), 1, "#e4f2f4", 0.95);
+  }), FORK.x, FORK.y, ESC.dir + lean);
+  // the balance swings through the middle at every beat; its hairspring winds and unwinds
+  const b = balanceAt(c); put(sheet4("bals", 64, () => { g.shadowColor = "#000"; g.shadowBlur = 9; g.shadowOffsetX = 4000 * RES; g.translate(-4000, 0); g.lineWidth = 6; g.beginPath(); g.arc(0, 0, 47, 0, TAU); g.stroke(); }), BAL.x + 6, BAL.y + 10, 0, 0.8);
+  put(sheet4("bal", 60, () => { seed(6); g.beginPath(); g.arc(0, 0, 50, 0, TAU); g.arc(0, 0, 44, 0, TAU, true); g.fillStyle = metal(50, "#a87428", "#ffdc92"); g.fill(); for (let i = 0; i < 16; i++) { const q = (i / 16) * TAU + 0.1; g.save(); g.rotate(q); g.fillStyle = "#e8bd6a"; g.fillRect(49.5, -1.9, 4.2, 3.8); g.strokeStyle = "#5a3a14"; g.lineWidth = 0.6; g.strokeRect(49.5, -1.9, 4.2, 3.8); g.restore(); } for (const r of [50, 44]) outline(ring(0, 0, r), 1, "#fff0c8", 0.95); for (let i = 0; i < 3; i++) { const q = (i / 3) * TAU, l = limb([[0, 0], [Math.cos(q) * 22, Math.sin(q) * 22], [Math.cos(q) * 45, Math.sin(q) * 45]], [4, 1.8, 3]); fill(l, "#b9822f"); outline(l, 0.9, "#fff0c8", 0.9); } fill(ring(0, 0, 8), "#5d6f76"); outline(ring(0, 0, 8), 1, "#e4f2f4", 0.95); fill(ring(-7, 0, 1.8), "#e04058"); }), BAL.x, BAL.y, ESC.dir + b);
+  g.strokeStyle = "#a9cdf0"; g.lineWidth = 0.8; g.globalAlpha = 0.95; g.beginPath(); for (let i = 0; i <= 190; i++) { const v = i / 190, r = 6 + v * 27, q = v * TAU * 6.2 + b * (1 - v) + 0.9 - 6.2 * TAU; const x = BAL.x + Math.cos(q) * r, y = BAL.y + Math.sin(q) * r; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.globalAlpha = 1;
+  // what holds it all: a slim arm to each pivot, with its ruby
+  g.drawImage(kept4("bridges", 1, () => { g.translate(350, 350); seed(22); const at = (q, r) => [Math.cos(deg(q)) * r, Math.sin(deg(q)) * r], T = (i) => { const a = arb(i); return [a.x, a.y]; };
+    bridge([at(187, 246), [-186, 0], [-150, 42], T("barrel"), [-92, 128], [-66, 176], at(112, 246)], [13, 7, 7, 15, 7, 6, 12], [[...at(187, 232), 4.2], [...at(112, 232), 4.2]]);
+    bridge([at(-62, 246), [112, -168], [104, -124], T("third")], [15, 6.5, 5, 10], [[...at(-62, 231), 4.2]]); bridge([at(-14, 246), [206, -46], [180, -24], T("fourth")], [13, 6, 4.6, 9.5], [[...at(-14, 232), 4]]); bridge([at(17, 246), [212, 72], [186, 66], [ESC.on.x, ESC.on.y]], [11, 5, 4, 8.5], [[...at(17, 234), 3.6]]);
+    bridge([at(58, 246), [140, 182], [132, 152], [BAL.x, BAL.y]], [17, 9, 6, 13], [[...at(54, 231), 4.2], [...at(62, 231), 4.2]]); bridge([at(-160, 246), [-190, -96], [-140, -122], T("side")], [13, 6, 4.8, 9.5], [[...at(-160, 232), 4]]);
+    for (const i of ["third", "fourth", "escape", "side"]) jewel(...T(i)); jewel(0, 0, 5); jewel(BAL.x, BAL.y, 5.4); jewel(FORK.x, FORK.y, 2.8); // the regulator, and the scale it points to
+    for (let i = 0; i <= 8; i++) { const q = deg(20 + i * 9), r = i % 4 ? 25 : 27.5; pen([[BAL.x + Math.cos(q) * 22, BAL.y + Math.sin(q) * 22], [BAL.x + Math.cos(q) * r, BAL.y + Math.sin(q) * r]], 0.8, "#ffe9bd", 0.8, 1); } const rg = limb([[BAL.x + 8, BAL.y + 4], [BAL.x + 16, BAL.y + 15], [BAL.x + 20, BAL.y + 22]], [2, 1.4, 0.6]); fill(rg, "#9cc2ea"); outline(rg, 0.7, "#e4f2ff", 0.9);
+  }), -350, -350, 700, 700);
+  // winding: the crown's stem, the crown wheel, the ratchet over the spring and its click
+  const w = train.wind, rat = { id: "rat", n: RAT.n, m: RAT.m, r: 28.5, arms: 5, ...STEEL }, cr = { id: "cr", n: 18, m: 1.9, r: 17.1, arms: 4, ...BRASS }; put(shadowOf(rat), RAT.x + 5, RAT.y + 8, w, 0.7); put(cogSheet(rat), RAT.x, RAT.y, w); put(shadowOf(cr), CROWN.x + 5, CROWN.y + 8, 0, 0.7); put(cogSheet(cr), CROWN.x, CROWN.y, meshed(w, RAT.n, CROWN.n, Math.PI)); jewel(RAT.x, RAT.y, 4); screw(CROWN.x, CROWN.y, 4, 0.5);
+  g.fillStyle = grad(0, CROWN.y - 3, 0, CROWN.y + 3, [0, "#4a5a60"], [0.4, "#dcecf0"], [1, "#2c373b"]); g.fillRect(-252, CROWN.y - 2.6, 72, 5.2); g.save(); g.translate(-186, CROWN.y); for (let i = -4; i <= 4; i++) { g.fillStyle = i % 2 ? "#dcecf0" : "#4a5a60"; g.fillRect(-4, i * 2 + ((w * 12) % 2) - 1, 8, 1.3); } g.restore();
+  const cl = Math.abs(Math.sin((w * RAT.n) / 2)) * 0.12; g.save(); g.translate(RAT.x + 34, RAT.y - 26); g.rotate(cl); g.drawImage(sheet4("click", 24, () => { const l = limb([[0, 0], [-4, 9], [-8, 14]], [4.6, 3.4, 0.8]); fill(l, "#5d6f76"); outline(l, 0.9, "#e4f2f4", 0.95); seed(2); screw(0, 0, 3.4, 0.7); }), -24, -24, 48, 48); g.restore();
+}
+const OUTSIDE = new Set(["rim", "out", "small", "fly"]);
+/** Where the balance is: it goes through the middle as the escape wheel begins to move. */
+const balanceAt = (c) => -FORKSIGN * 1.9 * Math.sin(Math.PI * (c * BEATS - 0.1));
+/** Which way the fork leans to take the stone at +30° out of the wheel (and the other into it). */
+const FORKSIGN = (() => { const q = ESC.dir + deg(30), X = ESC.on.x + Math.cos(q) * ESC.r - FORK.x, Y = ESC.on.y + Math.sin(q) * ESC.r - FORK.y, inn = [ESC.on.x - FORK.x - X, ESC.on.y - FORK.y - Y]; return -Y * inn[0] + X * inn[1] > 0 ? -1 : 1; })();
+
+/** The man himself: the same measures, drawn with more care. `b`: how much light is on him. */
+function man4(t, b) {
+  const C = MID, R = 262, INK = `rgb(${rgb3([236, 211, 164], [255, 240, 208], b)})`, HOT = "#f0913f", DARK = "#1d130a", q = t * TAU, dg = t * 360, P = (x, y) => [C[0] + x, C[1] + y], to = (a, r = R) => P(Math.sin(a) * r, -Math.cos(a) * r);
+  const skin = (lo = 0) => { const s = g.createLinearGradient(C[0] - 150, C[1] - 220, C[0] + 120, C[1] + 240); const m = (a, z) => `rgb(${rgb3(a, z, b)})`; s.addColorStop(0, m([74, 57, 36], [134, 100, 62])); s.addColorStop(0.5, m([56, 43, 27], [104, 76, 46])); s.addColorStop(1, m([42, 31, 20], [74, 52, 32])); return s; };
+  const shp = (p, f) => { path(p); g.fillStyle = f ?? skin(); g.fill(); }, rim = (p, w = 1.5, closed = true) => outline2(p, w, INK, 0.95, closed), fine = (p, w = 0.9, a = 0.6) => outline2(thru(p), w, INK, a, false), fade = (a, z, c) => grad(...a, ...z, [0, `rgba(${c},1)`], [0.45, `rgba(${c},.8)`], [1, `rgba(${c},0)`]), LIT = "255,233,196", SHADE = "29,19,10", dark = (p, ang, a = 0.4, gap = 3.4, c = DARK) => shade(p, { ang, gap, c, a: a * mix(0.8, 1, b), w: 1 }), light = (p, ang, a = 0.3) => shade(p, { ang, gap: 4.2, c: "#ffe7bd", a: a * mix(0.3, 1, b), w: 0.9 }), lit2 = (p, ang, a = 0.5, c = "#ffe9c4") => { shade(p, { ang, gap: 2.6, c, a: a * mix(0.22, 1, b), w: 1 }); shade(p, { ang: ang + 0.5, gap: 4.2, c, a: a * 0.55 * mix(0.1, 1, b), w: 0.8 }); };
+  const arm = (s, a, on) => {
+    const S = P(s * 43, -96), T = to(a, R - 4), d = Math.hypot(T[0] - S[0], T[1] - S[1]), L = Math.min(196, d), u = [(T[0] - S[0]) / d, (T[1] - S[1]) / d], n = [-u[1] * s, u[0] * s], bend = Math.min(30, Math.sqrt(Math.max(0, 98 * 98 - (L * L) / 4))), at = (v, o = 0) => { const e = o + bend * Math.sin(Math.PI * Math.min(1, v * 1.08)); return [S[0] + u[0] * L * v + n[0] * e, S[1] + u[1] * L * v + n[1] * e]; };
+    // the hand first, so that the wrist goes over it: thumb up, four fingers a little apart
+    const K = 196 / L, fg = (pts, w) => { const l = limb(pts.map(([v, o]) => at(1 - (1 - v) * K, o)), w); shp(l); rim(l, 1.05); };
+    fg([[0.865, -5], [0.9, -11.5], [0.935, -14]], [3.6, 2.9, 1.6]); for (const [o, e, o2] of [[6.2, 0.972, 9], [2.4, 0.993, 3.6], [-1.6, 1, -1.8], [-5.2, 0.985, -6.6]]) fg([[0.9, o], [mix(0.9, e, 0.55), mix(o, o2, 0.6)], [e, o2]], [2.7, 2.35, 1.5]);
+    const palm = limb([0.805, 0.85, 0.885, 0.918].map((v, i) => at(1 - (1 - v) * K, [0, 0, 0, 0.5][i])), [5.6, 7.6, 9, 8]); shp(palm); rim(palm, 1.1, false); fine([at(0.862, -3), at(0.885, 1), at(0.9, 6)], 0.7, 0.55);
+    const p = limb([at(-0.06), at(0.06, 0.5), at(0.16, 1), at(0.28, 1), at(0.42), at(0.52, 0.6), at(0.62, 0.4), at(0.74), at(0.83)], [17, 19.5, 19, 16, 11.5, 13, 12.5, 8, 5.8]); shp(p); const under = [...thru([at(-0.1, 0), at(0.2, 2), at(0.42, 0), at(0.56, 0), at(0.8, -1)]), at(0.8, 9), at(0.55, 16), at(0.3, 20), at(-0.1, 22)]; g.save(); path(p); g.clip(); dark(under, 0.9 + a, 0.7, 3, fade(at(0.4, 15), at(0.4, 0), SHADE)); lit2([...thru([at(-0.1, 3), at(0.18, 1), at(0.4, 0), at(0.56, -1), at(0.83, 0)]), at(0.83, -9), at(0.56, -18), at(0.28, -21), at(-0.1, -24)], a + 0.9, 0.55, fade(at(0.4, -15), at(0.4, 4), LIT)); g.restore(); rim(p, 1.5, false);
+    fine([at(0.1, -9), at(0.18, -3), at(0.3, -2), at(0.39, -5)]); fine([at(0.13, 10), at(0.25, 8), at(0.37, 7)], 0.8, 0.5); fine([at(0.44, -5), at(0.52, -2), at(0.66, -1)], 0.8, 0.5); fine([at(0.47, 6), at(0.58, 5), at(0.72, 3)], 0.8, 0.45); fine([at(0.435, 2), at(0.455, 5)], 0.8, 0.6); if (on) reach(at(1), T);
+  };
+  const leg = (s, a, on) => {
+    const H = P(s * 21, 50), T = to(a, R - 3), d = Math.hypot(T[0] - H[0], T[1] - H[1]), L = Math.min(209, d), u = [(T[0] - H[0]) / d, (T[1] - H[1]) / d], n = [u[1] * s, -u[0] * s], at = (v, o = 0) => [H[0] + u[0] * L * v + n[0] * o, H[1] + u[1] * L * v + n[1] * o];
+    const foot = thru([at(0.915, -7.5), at(0.95, -10), at(0.985, -9.5), at(1, -3), at(0.996, 9), at(1, 20), at(1, 31), at(0.985, 36), at(0.97, 33), at(0.952, 20), at(0.925, 8.5)], true); shp(foot); g.save(); path(foot); g.clip(); dark([at(0.985, -12), at(0.985, 36), at(1.02, 36), at(1.02, -12)], 1.2, 0.5); g.restore(); rim(foot, 1.3); for (const o of [25, 29, 32.5]) fine([at(0.972, o - 1.5), at(0.984, o)], 0.8, 0.7);
+    const p = limb([at(0), at(0.12, 1.5), at(0.25, 1.5), at(0.38, 0.5), at(0.48), at(0.55), at(0.66, 0.6), at(0.76, -0.6), at(0.88), at(0.95)], [25, 27, 24.5, 19, 15, 14, 17, 15.5, 9, 7.6]); shp(p); g.save(); path(p); g.clip(); dark([...thru([at(0, -6), at(0.25, -7), at(0.48, -4), at(0.66, -5), at(0.95, -2)]), at(0.95, -14), at(0.6, -24), at(0.2, -32), at(0, -32)], 0.5 + a, 0.7, 3, fade(at(0.4, -20), at(0.4, 0), SHADE)); lit2([...thru([at(0.1, 2), at(0.3, 4), at(0.5, 2), at(0.68, 4), at(0.95, 1)]), at(0.95, 12), at(0.66, 22), at(0.4, 24), at(0.1, 32)], 0.7 + a, 0.5, fade(at(0.4, 21), at(0.4, 0), LIT)); g.restore(); rim(p, 1.5, false);
+    fine([at(0.2, 7), at(0.32, 9), at(0.42, 9)], 0.9, 0.5); fine([at(0.22, -5), at(0.34, -4), at(0.42, -7)], 0.8, 0.45); fine([at(0.445, -6), at(0.47, -9), at(0.51, -8.5), at(0.535, -5)], 1, 0.7); fine([at(0.445, 5), at(0.47, 8.5), at(0.51, 8), at(0.535, 5)], 1, 0.6); fine([at(0.6, 6), at(0.7, 7), at(0.8, 4)], 0.8, 0.45); fine([at(0.6, -3), at(0.72, -4), at(0.86, -1)], 0.8, 0.45); fine([at(0.925, -4), at(0.938, -1), at(0.935, 3)], 0.8, 0.6);
+    // the cloth goes with the thigh, close to it
+const sl = limb([at(-0.04), at(0.03, 0.8), at(0.08, 1.4), at(0.12, 1.5)], [25.5, 26.8, 27.8, 27.6]), hem = thru([at(0.105, 29), at(0.135, 15), at(0.158, 0), at(0.165, -13), at(0.16, -25.6)]), slv = [...sl.slice(0, sl.length / 2), ...hem, ...sl.slice(sl.length / 2)]; CLOTH.push([slv, hem, at, s]); if (on) reach(at(1), T);
+  };
+  const reach = (a, z) => { if (Math.hypot(z[0] - a[0], z[1] - a[1]) > 4) line(seg(a, z), 1.8, HOT, 0.95); glow(...to(q, R), 22, "255,160,80", 0.55); fill(ring(...to(q, R), 6), HOT, 1); outline(ring(...to(q, R), 6), 1.2, INK, 0.95); };
+  const CLOTH = [], ARM = 84, useLeg = dg > ARM && dg < 360 - ARM, side = dg <= 180 ? 1 : -1, rest = deg(ARM), ang = side > 0 ? q : q - TAU;
+  seed(42); for (const s of [-1, 1]) if (!(useLeg && s === side)) leg(s, s * (Math.PI - 0.085), false); if (useLeg) leg(side, ang, true);
+  // the trunks: thighs, then the hips and the belt
+  const cl = (p) => { const s = g.createLinearGradient(C[0] - 50, C[1], C[0] + 50, C[1] + 90); const m = (a, z) => `rgb(${rgb3(a, z, b)})`; s.addColorStop(0, m([122, 100, 68], [226, 200, 152])); s.addColorStop(1, m([80, 62, 40], [150, 118, 78])); shp(p, s); };
+  const fold = (p, w = 1, a = 0.6) => outline2(thru(p), w, "#2c1c0e", a, false); for (const [slv, hem, at, s] of CLOTH) { cl(slv); g.save(); path(slv); g.clip(); dark(slv, 1.0, 0.24, 4); g.restore(); outline2(slv, 1.2, INK, 0.9); fold([at(0.125, 11), at(0.143, 0), at(0.15, -13)], 0.7, 0.4); fold([at(0.02, 26), at(0.07, 12), at(0.12, 2)], 0.9, 0.5); }
+  const torso = thru([P(-48, -106), P(-25, -119), P(0, -122), P(25, -119), P(48, -106), P(53, -82), P(48, -52), P(39.5, -18), P(37.5, 6), P(41.5, 32), P(0, 46), P(-41.5, 32), P(-37.5, 6), P(-39.5, -18), P(-48, -52), P(-53, -82)], true); shp(torso); g.save(); path(torso); g.clip(); const all = [P(-56, -126), P(56, -126), P(56, 50), P(-56, 50)]; dark(all, 1.1, 0.6, 3, fade(P(50, 0), P(6, 0), SHADE)); dark([P(-50, -66), P(50, -66), P(50, -54), P(-50, -54)], 0.2, 0.35, 2.6, fade(P(0, -67), P(0, -54), SHADE));
+  lit2([P(-50, -108), P(-3, -118), P(-3, -78), P(-20, -67), P(-46, -74)], 0.55, 0.62, fade(P(-46, -112), P(-4, -66), LIT)); lit2([P(4, -116), P(42, -108), P(38, -80), P(20, -68), P(4, -78)], 0.55, 0.42, fade(P(4, -116), P(34, -72), LIT)); lit2([P(-46, -58), P(-2, -62), P(-2, 30), P(-40, 30)], 0.75, 0.42, fade(P(-36, -40), P(-2, 20), LIT)); g.restore(); rim(torso, 1.5);
+  const hips = thru([P(-41, 25), P(-20, 30.5), P(0, 32.5), P(20, 30.5), P(41, 25), P(46.5, 42), P(44, 58), P(26, 72), P(8, 86), P(0, 88.5), P(-8, 86), P(-26, 72), P(-44, 58), P(-46.5, 42)], true); cl(hips); g.save(); path(hips); g.clip(); dark([P(10, 28), P(50, 28), P(50, 80), P(4, 92), P(14, 60)], 1.15, 0.34); g.restore();
+  // it is wound: one end comes over from his right and is tucked in at the left
+  for (const s of [-1, 1]) outline2(thru([P(s * 41, 25), P(s * 46.5, 42), P(s * 46.8, 53)]), 1.4, INK, 0.95, false);
+  const wrap = thru([P(-43, 33), P(-20, 37), P(8, 42), P(32, 46), P(45.5, 48), P(45, 56), P(28, 64), P(12, 76), P(3, 85), P(-4, 82), P(-20, 64), P(-36, 48)], true); cl(wrap); g.save(); path(wrap); g.clip(); dark([P(8, 40), P(50, 46), P(40, 62), P(4, 90), P(10, 62)], 1.15, 0.3); g.restore();
+  for (const [a, m, z] of [[[-42, 36], [-10, 52], [3, 82]], [[-34, 36], [-2, 49], [9, 76]], [[-20, 38], [8, 49], [22, 66]], [[-4, 41], [18, 49], [34, 59]], [[12, 44], [28, 49], [42, 55]]]) fold([P(...a), P(...m), P(...z)], 1, 0.62); outline2(thru([P(-43, 33), P(-36, 48), P(-20, 65), P(-3, 83), P(3, 85), P(12, 76), P(28, 64), P(45, 56)]), 1.1, INK, 0.85, false); fold([P(-44, 50), P(-34, 56), P(-22, 67)], 0.9, 0.5);
+  const belt = [...thru([P(-41.5, 22), P(-20, 27.5), P(0, 29.5), P(20, 27.5), P(41.5, 22)]), ...thru([P(43, 31), P(20, 37), P(0, 39), P(-20, 37), P(-43, 31)])]; cl(belt); for (let i = 0; i < 9; i++) { const x = -38 + i * 9.5; fold([P(x, 24 + 5 * (1 - (x * x) / 1600)), P(x + 5, 32 + 6 * (1 - (x * x) / 1700))], 0.8, 0.45); } rim(belt, 1.2);
+  const tuck = thru([P(25, 27), P(33, 25), P(36, 32), P(34, 44), P(29, 50), P(26, 40)], true); cl(tuck); fold([P(30, 29), P(30, 38), P(30, 47)], 0.8, 0.6); rim(tuck, 1);
+  seed(43); for (const s of [-1, 1]) if (useLeg || s !== side) arm(s, s * rest, false); if (!useLeg) arm(side, ang, true);
+  // chest and belly, lightly
+  seed(44); for (const s of [-1, 1]) { fine([P(s * 3, -72), P(s * 18, -64), P(s * 35, -70), P(s * 44, -86)], 1.15, 0.8); fine([P(s * 4, -110), P(s * 24, -108), P(s * 41, -103)], 1, 0.7); fill(ring(...P(s * 24, -76), 1.7), INK, 0.8); for (const y of [-52, -40, -28]) fine([P(s * 42, y - 7), P(s * 33, y), P(s * 24, y - 2)], 0.8, 0.42); fine([P(s * 17, -54), P(s * 18, -24), P(s * 15, 14)], 0.85, 0.4); for (const y of [-42, -22, -3]) fine([P(s * 2, y), P(s * 8, y + 2.5), P(s * 14, y - 1)], 0.8, 0.38); fine([P(s * 36, 2), P(s * 27, 14), P(s * 20, 25)], 0.9, 0.5); } fine([P(0, -100), P(1, -60), P(0, -40), P(0, 4)], 0.9, 0.5); rim(ring(...P(0, 12), 2.1, 0, TAU, 2.9), 1);
+  // neck, and a calm face
+  const neck = limb([P(0, -110), P(0, -122), P(0, -142)], [21, 13.5, 12.5]); shp(neck); g.save(); path(neck); g.clip(); dark([P(-14, -146), P(14, -146), P(13, -128), P(-9, -131)], 0.3, 0.8, 2.6); g.restore(); rim(neck, 1.3, false); for (const s of [-1, 1]) fine([P(s * 9, -134), P(s * 7, -120), P(s * 3, -111)], 0.85, 0.55);
+  g.save(); g.translate(...P(0, -136)); g.scale(0.9, 0.93); g.translate(-P(0, -136)[0], -P(0, -136)[1]); seed(46);
+  const wave = (s, v, lo) => thru([P(s * (1 + v * 3), -208 + v), P(s * (10 + v * 8), -207 + v * 2), P(s * (20 + v * 9), -195 + v * 3), P(s * (20.5 + v * 12), -180), P(s * (17.5 + v * 15), -166), P(s * (23 + v * 15), -152), P(s * (18 + v * 19), -140 + v * 2), P(s * (22 + v * 18), -129 + lo)]);
+  const mane = [...wave(-1, 1, 1).reverse(), ...wave(1, 1, 1), ...thru([P(40, -128), P(30, -121), P(18, -127), P(-18, -127), P(-30, -121), P(-40, -128)])]; shp(mane, `rgb(${rgb3([44, 31, 19], [70, 46, 26], b)})`); for (let i = 0; i < 46; i++) { const s = i % 2 ? 1 : -1, v = Math.pow(rnd(), 0.8); outline2(wave(s, v, off(4)), 0.8 + rnd() * 0.5, INK, (0.25 + rnd() * 0.5) * (s < 0 ? 1 : 0.8), false); }
+  shp(neck); g.save(); path(neck); g.clip(); dark([P(-16, -146), P(16, -146), P(14, -124), P(-12, -128)], 0.3, 0.9, 2.2); g.restore(); for (const s of [-1, 1]) fine([P(s * 9, -132), P(s * 7, -120), P(s * 3, -111)], 0.85, 0.5);
+  const face = thru([P(0, -204), P(13, -200), P(20, -187), P(20.5, -170), P(17.5, -154), P(8.5, -139.5), P(0, -136.5), P(-8.5, -139.5), P(-17.5, -154), P(-20.5, -170), P(-20, -187), P(-13, -200)], true); shp(face); g.save(); path(face); g.clip(); dark([P(-26, -206), P(26, -206), P(26, -132), P(-26, -132)], 1.2, 0.75, 2.2, fade(P(21, -165), P(0, -168), SHADE)); dark([P(2, -177), P(18, -179), P(17, -167), P(3, -168)], 0.4, 0.4, 2.2); dark([P(-18, -178), P(-4, -177), P(-4, -169), P(-17, -168)], 0.4, 0.3, 2.2); lit2([P(-22, -204), P(12, -204), P(12, -180), P(-22, -180)], 0.5, 0.6, fade(P(-10, -200), P(8, -181), LIT)); lit2([P(-20, -167), P(-4, -167), P(-4, -148), P(-16, -148)], 0.8, 0.55, fade(P(-15, -164), P(-5, -150), LIT)); lit2([P(-1.6, -176), P(1.4, -176), P(1.8, -159), P(-1.6, -159)], 1.5, 0.35); lit2([P(-5, -143), P(4, -143), P(3, -138), P(-4, -138)], 0.4, 0.4); g.restore(); rim(face, 1.15);
+  for (let i = 0; i < 14; i++) { const s = i % 2 ? 1 : -1, v = i / 14; outline2(thru([P(s * v, -208 + v * 2), P(s * (9 + v * 3), -204 + v * 3), P(s * (17 + v * 3), -192 + v * 4), P(s * (18.5 + v * 3), -178 + v * 4), P(s * (18 + v * 4), -163), P(s * (22 + v * 4), -150)]), 0.9, INK, 0.55, false); }
+  for (const s of [-1, 1]) { fine([P(s * 3.6, -176.4), P(s * 9, -179.2), P(s * 16, -175.8)], 1.5, 0.85); const e = thru([P(s * 4.8, -170.6), P(s * 9.5, -172.7), P(s * 14.6, -170), P(s * 9.8, -168.6)], true); fill(e, `rgb(${rgb3([170, 146, 106], [244, 224, 188], b)})`); fill(ring(...P(s * 9.6, -170.7), 1.9), "#1a0f07"); outline2(thru([P(s * 4.4, -170.2), P(s * 9.5, -173.1), P(s * 15.4, -169.6)]), 1.1, "#1a0f07", 0.95, false); fine([P(s * 5, -174), P(s * 10, -175.4), P(s * 15, -172.8)], 0.7, 0.6); fine([P(s * 6, -166.6), P(s * 10, -165.8), P(s * 14, -167.2)], 0.6, 0.4); }
+  outline2(thru([P(3, -175), P(2.6, -165), P(4.6, -158.4), P(2, -156.2), P(-2, -156.6)]), 1, "#1a0f07", 0.8, false); fine([P(-3.4, -172), P(-2.4, -164), P(-4.4, -159), P(-2.4, -156.6)], 0.8, 0.6); const lips = thru([P(-6.8, -149.2), P(-2.4, -150.8), P(0, -150), P(2.4, -150.8), P(6.8, -149.2), P(2.8, -146.4), P(-2.8, -146.4)], true); fill(lips, `rgb(${rgb3([84, 56, 38], [128, 82, 56], b)})`); outline2(thru([P(-7.6, -149.9), P(-3, -148.8), P(0, -149), P(3, -148.8), P(7.6, -149.9)]), 1, "#1a0f07", 0.9, false); fine([P(-3, -144), P(0, -143.3), P(3, -144)], 0.7, 0.45); g.restore();
+}
+const rgb3 = (a, b, k) => a.map((v, i) => Math.round(mix(v, b[i], k)));
+/** One steady line of the pen, a little thicker here and there. */
+function outline2(p, w, c, a, closed = true) { g.strokeStyle = c; g.lineJoin = g.lineCap = "round"; g.globalAlpha = a; g.lineWidth = w; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (closed) g.closePath(); g.stroke(); g.globalAlpha = 1; }
+
+function openPage(t, c) {
+  const C = MID, R = RAD, q0 = -TAU / 4, q1 = q0 + t * TAU, gone = t > 0.999, lead = gone ? 0 : Math.min((0.06 + 0.07 * train.lift) * soft(t, 0, 0.04), (1 - t) * TAU), qe = q1 + lead;
+  show4(kept4("page", 1, () => {
+    parchment(PAGE); const w = (s, x, y, z = 14, a = 0.58) => mirrored(s, x, y, z, INK4, a); ["Vetruvio architecto mette", "che lle misure dell’omo sono", "dalla natura distribuite"].forEach((s, i) => w(s, 232 - i * 12, 634 + i * 19)); ["leva la carta e vedrai", "come l’una rota", "move l’altra"].forEach((s, i) => w(s, 672 - i * 4, 634 + i * 19)); w("il tempo apre la carta", 676, 40); w("rotella a vento", 132, 62, 11, 0.5);
+    seed(8); pen(seg([145, 120], [555, 119], [556, 599], [144, 600], [145, 120]), 0.9, INK4, 0.32); fill(ring(...C, R), "#2b2014");
+    // on the page in the circle: the measures, his other poses, and the wheels that are under it, only thought of
+    g.save(); path(ring(...C, R)); g.clip(); hatch(ring(...C, R), { ang: 0.8, gap: 9, c: "#c9733a", a: 0.12 }); for (const s of [-1, 1]) pen(seg([350 + s * 205, 120], [350 - s * 205, 600]), 0.6, INK4, 0.16, 1); pen(seg([350, 100], [350, 600]), 0.6, INK4, 0.2, 1); for (const x of [...COGS.filter((x) => !x.pin && !OUTSIDE.has(x.on.id)).map((x) => [x.on.x, x.on.y, x.r]), [BAL.x, BAL.y, BAL.r], [ESC.on.x, ESC.on.y, ESC.r]]) { const n = Math.round(x[2] * 0.9); for (let i = 0; i < n; i += 2) pen(ring(350 + x[0], 350 + x[1], x[2], (i / n) * TAU, ((i + 1) / n) * TAU), 0.8, INK4, 0.34, 1); for (const [a, b] of [[4, 0], [0, 4]]) pen([[350 + x[0] - a, 350 + x[1] - b], [350 + x[0] + a, 350 + x[1] + b]], 0.8, INK4, 0.5, 1); } g.restore();
+    scaled(C, R / 262, () => { const k = { R: 262, ink: INK4 }, P = (x, y) => [350 + x, 350 + y]; for (const s of [-1, 1]) { seed(40); const S = P(s * 43, -96), a = s * 0.92, at = (v) => [S[0] + Math.sin(a) * 196 * v, S[1] - Math.cos(a) * 196 * v], H = P(s * 21, 50), b = s * 2.55, lt = (v) => [H[0] + Math.sin(b) * 209 * v, H[1] - Math.cos(b) * 209 * v]; for (const p of [limb([at(0), at(0.14), at(0.3), at(0.45), at(0.6), at(0.84)], [19, 20, 15, 11, 13, 6]), limb([at(0.82), at(0.88), at(0.98)], [6, 9, 4]), limb([lt(0), lt(0.2), lt(0.48), lt(0.68), lt(0.95)], [26, 26, 15, 18, 8])]) pen(p, 0.9, INK4, 0.3, 1); } });
+  }));
+  const lit = {}; for (const [k, v] of Object.entries(train.glow)) if (v > 0.01) lit[k] = v;
+  if (t > 0.0005) {
+    g.save(); g.beginPath(); if (gone) g.arc(...C, R - 0.5, 0, TAU); else { g.moveTo(...C); g.arc(...C, R - 0.5, q0, qe); g.closePath(); } g.clip();
+    g.save(); g.translate(...C); movement(t, c, lit); g.restore();
+    if (!gone) { // the page lies over it: its shadow along both edges
+      for (const [q, w] of [[q0, 30], [qe, -52 - 30 * train.lift]]) { g.save(); g.translate(...C); g.rotate(q); g.fillStyle = grad(0, 0, 0, w, [0, "rgba(0,0,0,.85)"], [0.4, "rgba(0,0,0,.35)"], [1, "rgba(0,0,0,0)"]); g.fillRect(0, Math.min(0, w), R, Math.abs(w)); g.restore(); }
+    }
+    const s = g.createRadialGradient(...C, R - 20, ...C, R); s.addColorStop(0, "rgba(0,0,0,0)"); s.addColorStop(1, "rgba(0,0,0,.7)"); g.fillStyle = s; g.beginPath(); g.arc(...C, R, 0, TAU); g.fill(); g.restore();
+  }
+  // outside: a slit in the page where a wheel comes through, and the small train it turns
+  { const e = arb("rim"), ph = phase(c), x = C[0] + e.x, y = C[1] + e.y, r = cogOf("rim1").r + 5, slit = () => { g.beginPath(); g.rect(0, 0, 700, 700); g.arc(...C, R + 1.5, 0, TAU); g.clip("evenodd"); };
+    const one = (x) => { const a = (x.on.k * ph * TAU + x.off) % TAU, tooth = (Math.abs(x.on.k) * (Math.abs(train.v) + 0.1) * x.n) / 60, f = clamp((tooth - 0.28) * 3), X = C[0] + x.on.x, Y = C[1] + x.on.y; put(shadowOf(x), X + 3, Y + 5, a, 0.7); if (f < 1) put(cogSheet(x), X, Y, a, 1 - f); if (f > 0) put(blurOf(x), X, Y, a, f); if (lit[x.on.id]) put(litOf(x), X, Y, a, lit[x.on.id]); };
+    g.save(); slit(); fill(ring(x, y, r), "#0b0704"); g.save(); path(ring(x, y, r)); g.clip(); one(cogOf("rim1")); g.restore(); outline2(ring(x, y, r), 1.2, INK4, 0.85); g.restore();
+    for (const i of ["out1", "out2", "small1", "small2", "fly1"]) one(cogOf(i)); const F = arb("fly"), fa = (F.k * ph * TAU) % TAU; put(sheet4("fan", 30, () => { seed(4); for (const s of [-1, 1]) { const b = [[s * 4, -1.2], [s * 9, -6.5], [s * 22, -6.5], [s * 22, 6.5], [s * 9, 6.5], [s * 4, 1.2]]; fill(b, "#c89a50", 0.92); hatch(b, { ang: 1.5, gap: 2.6, c: "#3a250f", a: 0.5 }); outline(b, 1, "#fff0c8", 0.95); } fill(ring(0, 0, 4), "#5d6f76"); outline(ring(0, 0, 4), 1, "#e4f2f4", 0.95); }), C[0] + F.x, C[1] + F.y, fa, clamp(1.3 - Math.abs(train.v) * 0.18, 0.35, 1)); if (Math.abs(train.v) > 1.5) { g.globalAlpha = 0.25; g.fillStyle = "#e8c481"; g.beginPath(); g.arc(C[0] + F.x, C[1] + F.y, 22, 0, TAU); g.fill(); g.globalAlpha = 1; }
+    show4(kept4("outs", 1, () => { seed(12); for (const i of ["out", "small"]) { const a = arb(i); jewel(C[0] + a.x, C[1] + a.y, 2.3); } jewel(C[0] + F.x, C[1] + F.y, 2); })); // the crown, on its stem
+    const X = 350 + CROWN.x, Y = 350 + CROWN.y; g.fillStyle = grad(0, Y - 3, 0, Y + 3, [0, "#4a5a60"], [0.4, "#dcecf0"], [1, "#2c373b"]); g.fillRect(88, Y - 2.6, 14, 5.2); g.save(); g.beginPath(); g.roundRect(70, Y - 15, 19, 30, 4); g.fillStyle = grad(0, Y - 15, 0, Y + 15, [0, "#5a3d18"], [0.35, "#f0c97e"], [0.7, "#9a6c2e"], [1, "#3a2610"]); g.fill(); g.clip(); g.strokeStyle = "#2a1a0a"; g.lineWidth = 1; for (let i = -9; i <= 9; i++) { const v = i / 9 + (((train.wind * 1.7) % 0.111) + 0.111) % 0.111, yy = Y + Math.sin((v * Math.PI) / 2) * 15; g.globalAlpha = 0.75; g.beginPath(); g.moveTo(70, yy); g.lineTo(89, yy); g.stroke(); } g.restore(); g.globalAlpha = 1; g.strokeStyle = "#ffe9bd"; g.lineWidth = 1.2 + (train.glow.crown ?? 0) * 1.4; g.beginPath(); g.roundRect(70, Y - 15, 19, 30, 4); g.stroke(); }
+  // the edge that was cut, and the page rolled back: a cone, thin at his middle
+  if (t > 0.0005 && !gone) show4(kept4("roll", `${t.toFixed(4)} ${train.lift.toFixed(2)}`, () => {
+    const k = soft(t, 0, 0.05) * soft(1 - t, 0, 0.05), w = Math.min(38 + 12 * train.lift, 400 * t + 4) * k, ux = [Math.cos(qe), Math.sin(qe)], nx = [-ux[1], ux[0]], P = (u, v) => [C[0] + ux[0] * u + nx[0] * v, C[1] + ux[1] * u + nx[1] * v]; outline2([C, [C[0], C[1] - R]], 1.5, "#ffe9bd", 0.8, false);
+    const E = R - 3, end = Array.from({ length: 13 }, (_, i) => { const q = (i / 12) * Math.PI; return P(E + Math.sin(q) * w * 0.16, w / 2 - (Math.cos(q) * w) / 2); }), cone = [P(6, 0), ...end, P(6, 1.5)]; g.save(); g.beginPath(); g.arc(...C, R, 0, TAU); g.clip(); g.save(); g.shadowColor = "rgba(0,0,0,.8)"; g.shadowBlur = 26; g.shadowOffsetX = nx[0] * 16; g.shadowOffsetY = nx[1] * 16; fill(cone, "#000"); g.restore(); g.restore();
+    // light goes along a cone, so its shading is a fan of thin wedges
+    for (let i = 0; i < 24; i++) { const a = i / 24, b = (i + 1.25) / 24, l = Math.pow(Math.sin(Math.PI * clamp(a * 0.95 + 0.08)), 1.4); fill([P(6, a * 1.5), P(E + Math.sin(a * Math.PI) * w * 0.16, w * (0.5 - Math.cos(a * Math.PI) / 2)), P(E + Math.sin(b * Math.PI) * w * 0.16, w * (0.5 - Math.cos(Math.min(1, b) * Math.PI) / 2)), P(6, b * 1.5)], `rgb(${rgb3([66, 48, 28], [214, 180, 124], l)})`); }
+    seed(31); for (const v of [0.3, 0.44, 0.7, 0.85]) pen(seg(P(60, v * w * 0.24), P(E, v * w)), 0.7, "#3a2814", 0.28, 1); outline2(cone, 1.3, "#ffe9bd", 0.9); const o = [E + 0.5, w / 2], rl = []; for (let i = 0; i <= 60; i++) { const q = (i / 60) * TAU * 2.2, v = (1 - (i / 60) * 0.8) * w * 0.47; rl.push(P(o[0] - Math.cos(q) * v * 0.18 + w * 0.02, o[1] + Math.sin(q - TAU / 4) * v)); } if (w > 8) { fill(ring(0, 0, 1).map(([x, y]) => P(o[0] + x * w * 0.15, o[1] + y * w * 0.48)), "#6b5130"); outline2(rl, 0.9, "#ffe9bd", 0.8, false); }
+  }));
+  // the circle, his outline and he
+  show4(kept4("man", t, () => {
+    outline2(ring(...C, R + 0.6), 2.2, "#0d0804", 0.6); outline2(ring(...C, R), 1.9, INK4, 1); outline2(ring(...C, R + 5.5), 0.7, INK4, 0.55); for (let i = 0; i < 60; i++) { const q = (i / 60) * TAU, L = i % 5 ? 0 : i % 15 ? 6 : 10; if (L) pen([[C[0] + Math.sin(q) * (R + 5.5), C[1] - Math.cos(q) * (R + 5.5)], [C[0] + Math.sin(q) * (R + 5.5 + L), C[1] - Math.cos(q) * (R + 5.5 + L)]], 1.1, INK4, 0.8, 1); }
+    const was = g, f = kept["4fig"] ??= Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE }); g = f.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, SIZE, SIZE); g.setTransform(SIZE / 700, 0, 0, SIZE / 700, 0, 0); scaled(C, R / 262, () => man4(t, soft(t, -0.1, 1))); g = was; g.save(); g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = 20; g.shadowOffsetX = 7; g.shadowOffsetY = 10; show4(f); g.restore();
+  }));
+}
+
+// ---- the hand on it: a wheel taken and turned takes the whole train with it; let go, it runs on and comes back to its own pace. The time worked never changes
+const INFO = { barrel: "The spring in it drives everything: it is tight at the start and runs down with your time.", centre: "", third: "", fourth: "", escape: "Let go one half tooth at a time by the fork, which the balance sets free.", side: "", rim: "It comes out through the page.", out: "", small: "", fly: "The air holds it back, so that the small train doesn’t run away.", crown: "Winds the spring: the ratchet goes on, and its click keeps it from coming back." };
+const angOpen = (x, y, t) => { const q = (Math.atan2(x, -y) + TAU) % TAU; return q < t * TAU; };
+/** What is under a point (700 wide), the top floor first. */
+function wheelAt(x, y, t) {
+  const X = x - MID[0], Y = y - MID[1], out = Math.hypot(X, Y) > RAD + 2; if (Math.abs(X + 270) < 16 && Math.abs(Y - CROWN.y) < 20) return { id: "crown" };
+  const all = COGS.filter((c) => out === OUTSIDE.has(c.on.id) && Math.hypot(X - c.on.x, Y - c.on.y) < c.r + c.m + (out ? 3 : 0)); if (!out && !angOpen(X, Y, t)) return null; if (!out && Math.hypot(X - RAT.x, Y - RAT.y) < 30) return { id: "crown" }; if (!out && Math.hypot(X - ESC.on.x, Y - ESC.on.y) < ESC.r) return arb("escape");
+  return all.sort((a, b) => b.z - a.z)[0]?.on ?? null;
+}
+const teethOf = (id) => (id === "escape" ? ESC.n : Math.max(...COGS.filter((c) => c.on.id === id).map((c) => c.n)));
+function says(a) { if (!a) return "Take a wheel and turn it, or flick it."; if (a.id === "crown") return `The crown. ${INFO.crown}`; const to = DRIVES[a.id]; return [`${a.name}, ${teethOf(a.id)} teeth.`, to.length ? `It turns ${to.map((b) => `the ${b.name.replace(/^The /, "").toLowerCase()} (${(Math.abs(b.k / a.k)).toFixed(1).replace(".0", "")}×)`).join(" and ")}.` : "", INFO[a.id]].filter(Boolean).join(" "); }
+function handle(canvas, note, at, calm, redraw) {
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 700, ((e.clientY - r.top) / r.height) * 700]; }, angle = (a, [x, y]) => Math.atan2(y - MID[1] - a.y, x - MID[0] - a.x); let was = 0, wasY = 0;
+  const over = (p) => { const a = train.held ?? wheelAt(...p, at()); if (a?.id !== train.hover?.id) { train.hover = a; note.textContent = says(a); canvas.style.cursor = a ? "grab" : ""; } const X = p[0] - 350, Y = p[1] - 350, q = (Math.atan2(X, -Y) + TAU) % TAU, d = Math.abs(q - at() * TAU) * Math.hypot(X, Y); train.near = at() > 0.01 && at() < 0.97 && Math.hypot(X, Y) < RAD + 10 ? clamp(1 - d / 90) : 0; redraw(); };
+  canvas.addEventListener("pointermove", (e) => { const p = pos(e); if (train.held) { if (train.held.id === "crown") { train.wind += Math.max(0, wasY - p[1]) * 0.02; wasY = p[1]; } else { const a = angle(train.held, p), d = ((a - was + 3 * Math.PI) % TAU) - Math.PI; was = a; train.goal += d / TAU / train.held.k; } redraw(); } else over(p); });
+  canvas.addEventListener("pointerdown", (e) => { const p = pos(e), a = wheelAt(...p, at()); if (!a) return; e.preventDefault(); canvas.setPointerCapture(e.pointerId); train.held = a; train.goal = train.extra; was = a.id === "crown" ? 0 : angle(a, p); wasY = p[1]; train.hover = a; note.textContent = says(a); canvas.style.cursor = "grabbing"; });
+  const drop = (e) => { if (!train.held) return; train.held = null; if (calm.matches) train.v = 0; canvas.style.cursor = "grab"; if (e.pointerType !== "mouse") { train.hover = null; train.near = 0; note.textContent = says(null); } redraw(); };
+  canvas.addEventListener("pointerup", drop); canvas.addEventListener("pointercancel", drop); canvas.addEventListener("pointerleave", () => { if (train.held) return; train.hover = null; train.near = 0; note.textContent = says(null); canvas.style.cursor = ""; redraw(); });
+  // a finger on a wheel turns it; anywhere else it scrolls the page
+  canvas.addEventListener("touchstart", (e) => { const r = canvas.getBoundingClientRect(), o = e.touches[0]; if (wheelAt(((o.clientX - r.left) / r.width) * 700, ((o.clientY - r.top) / r.height) * 700, at())) e.preventDefault(); }, { passive: false });
+}
+/** One step of the train. True while something still moves by hand. */
+function stepTrain(d, calm) {
+  const MAX = 7, TOOTH = 1 / ESC.n;
+  if (train.held && train.held.id !== "crown") { const want = (train.goal - train.extra) / Math.max(d, 0.001), v = clamp(want * 0.45, -MAX, MAX); train.v += (v - train.v) * Math.min(1, d * 22); train.extra += train.v * d; if (Math.abs(train.goal - train.extra) > 2.5) train.goal = train.extra + Math.sign(train.goal - train.extra) * 2.5; }
+  else if (Math.abs(train.v) > 0.06) { train.v *= Math.exp(-d / 0.95); train.extra += train.v * d; } else { train.v = 0; const r = Math.round(train.extra / TOOTH) * TOOTH; train.extra += (r - train.extra) * Math.min(1, d * 9); if (Math.abs(r - train.extra) < 1e-5) train.extra = r; }
+  const on = {}; if (train.hover) { on[train.hover.id] = 0.95; for (const b of DRIVES[train.hover.id] ?? []) on[b.id] = 0.5; } let busy = Math.abs(train.v) > 0;
+  for (const id of [...ARB.map((a) => a.id), "crown"]) { const g0 = train.glow[id] ?? 0, g1 = calm ? (on[id] ?? 0) : g0 + ((on[id] ?? 0) - g0) * Math.min(1, d * 9); train.glow[id] = g1; if (Math.abs(g1 - (on[id] ?? 0)) > 0.01) busy = true; } const l = train.lift + (train.near - train.lift) * (calm ? 0 : Math.min(1, d * 6)); if (Math.abs(l - train.near) > 0.01) busy = true; train.lift = l; return busy || Math.abs(train.extra / TOOTH - Math.round(train.extra / TOOTH)) > 1e-4;
+}
+
 const SCENES = [
   ["1. The page that runs", "Notebook and machine together: the wheels in the margin are a real train, from the one that beats to the ring he stands in, and a weight drives it. They begin in pen, and each gets its bronze as the time goes.", pageRuns],
   ["2. Under the page", "Notebook and machine together: the time rolls the paper back, and under it is the clockwork. What is still paper is what's left.", underPage],
@@ -323,18 +555,25 @@ const SCENES = [
 ];
 const main = document.querySelector("main"), slide = document.getElementById("t"), play = document.getElementById("play"), calm = matchMedia("(prefers-reduced-motion: reduce)"), views = [], make = (k, s) => Object.assign(document.createElement(k), s && { textContent: s });
 for (const [n, w, draw] of SCENES) { const f = make("figure"), c = make("canvas"), cap = make("figcaption"); c.width = c.height = 1000; c.setAttribute("role", "img"); c.setAttribute("aria-label", n); cap.append(make("strong", n), make("span", w)); f.append(c, cap); main.append(f); views.push({ draw, c, x: c.getContext("2d"), seen: false, cost: [] }); }
-let now = Number(slide.value) / 100, clock = 0, last = 0, going = false, dirty = true;
+main.append(make("h2", "Earlier")); main.append(...[...main.querySelectorAll("figure")]);
+// the one above all, on its own: it runs as smoothly as the screen does
+const best = make("figure"), big = make("canvas"), cap = make("figcaption"), note = make("p", says(null)); best.className = "best"; big.width = big.height = SIZE; big.setAttribute("role", "img"); big.setAttribute("aria-label", "The man in his circle; the page rolls back with the time and shows a clockwork"); cap.append(make("strong", "The page opens"), make("span", "The time rolls the page back, and behind him is a real movement: the spring’s barrel turns the centre wheel, and so on to the balance that beats. The small wheels outside are turned by it too, through a slit in the page."), note); best.append(big, cap); main.prepend(best);
+const top4 = { x: big.getContext("2d"), seen: true, cost: [], gaps: [] };
+let now = Number(slide.value) / 100, clock = 0, last = 0, lastOld = 0, going = false, dirty = true;
 function draw(w) { const a = performance.now(); g = w.x; g.setTransform(1000 / 700, 0, 0, 1000 / 700, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, 700, 700); w.draw(now, clock); w.cost.push(performance.now() - a); if (w.cost.length > 60) w.cost.shift(); }
+function drawTop() { const a = performance.now(); g = top4.x; g.setTransform(SIZE / 700, 0, 0, SIZE / 700, 0, 0); g.globalAlpha = 1; openPage(now, clock); top4.cost.push(performance.now() - a); if (top4.cost.length > 600) top4.cost.shift(); }
 /** The wheels idle with the real time; what the worked time changes is drawn again only when it does. Only what is on the screen. */
 function frame(at) {
-  const d = Math.min(0.1, (at - last) / 1000); if (d >= 0.028 || dirty) { last = at; if (!calm.matches) clock += d; if (going) { now = Math.min(1, now + d / 24); slide.value = String(now * 100); if (now >= 1) stop(); dirty = true; }
-    if (dirty || !calm.matches) for (const w of views) if (w.seen || dirty === "all") draw(w); dirty = false; const left = Math.round((1 - now) * 60); document.getElementById("o").textContent = `${60 - left}m of 1h · ${left}m left`; }
+  const gap = at - last, d = Math.min(0.1, gap / 1000); last = at; top4.gaps.push(gap); if (top4.gaps.length > 600) top4.gaps.shift(); if (!calm.matches) clock += d; if (going) { now = Math.min(1, now + d / 24); slide.value = String(now * 100); if (now >= 1) stop(); dirty = true; }
+  const busy = stepTrain(d, calm.matches); if (top4.seen && (dirty || busy || !calm.matches)) drawTop();
+  if ((at - lastOld >= 28 && !calm.matches) || dirty) { lastOld = at; for (const w of views) if (w.seen) draw(w); } if (dirty) { const left = Math.round((1 - now) * 60); document.getElementById("o").textContent = `${60 - left}m of 1h · ${left}m left`; } dirty = false;
   requestAnimationFrame(frame);
 }
+handle(big, note, () => now, calm, () => { if (calm.matches) dirty = true; });
 const stop = () => { going = false; play.textContent = "Play"; play.setAttribute("aria-pressed", "false"); };
 slide.addEventListener("input", () => { stop(); now = Number(slide.value) / 100; dirty = true; });
 play.addEventListener("click", () => { if (going) return stop(); if (now >= 1) now = 0; going = true; play.textContent = "Stop"; play.setAttribute("aria-pressed", "true"); });
-const watch = new IntersectionObserver((es) => { for (const e of es) views.find((w) => w.c === e.target).seen = e.isIntersecting; dirty = true; }, { rootMargin: "60px" }); views.forEach((w) => watch.observe(w.c));
+const watch = new IntersectionObserver((es) => { for (const e of es) (e.target === big ? top4 : views.find((w) => w.c === e.target)).seen = e.isIntersecting; dirty = true; }, { rootMargin: "60px" }); watch.observe(big); views.forEach((w) => watch.observe(w.c));
 requestAnimationFrame(frame);
 </script>
 </body>

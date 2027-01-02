@@ -71,6 +71,7 @@ it("carries out every command, but those that live where a plan file, the deskto
       "quit",
       "small-window-hide",
       "small-window-usual",
+      "ics-in",
     ]
   `);
 });

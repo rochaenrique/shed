@@ -6,7 +6,7 @@ An idea stays if it passes three questions: does it come up every week or for mo
 
 | Idea | The use case | Today | Proposed |
 |---|---|---|---|
-| **Calendar import** | You have a timetable or a work calendar already, and don't want to type it again | Only the other way: shed writes a calendar file. Events are typed or pasted as text | **Keep, first.** It's what most new users need on their first day, and nothing stands in for it |
+| **Calendar import** | You have a timetable or a work calendar already, and don't want to type it again | Both ways. It was only the other one: shed wrote a calendar file, and events were typed or pasted as text | **Built, 1 Jan 2027.** File → Import a calendar (.ics), or drop the file on the app (DESIGN.md, Calendar import) |
 | **Going home, or not, on one day** | After class you stay at uni to work, or leave at 18:00 and not right away | Commutes are worked out from the events. An event placed at uni until 18:00, with "you can work during it", gets close, but takes some knowing | **Keep, small.** One choice on a commute, "leave at…", that writes what today is done by hand |
 | **Arrive at / leave at** | You land at 14:00: the day begins then | A one-day change says exactly which hours are free; the flight as an event takes its own time. Events before landing are cancelled one by one | **Fold** into the one-day change: it could offer to cancel what falls outside |
 | **One class of another kind** | This Friday's practical is theory, so it needs other work | One date can be replaced, with a title and a category of its own. The kind, which the rules for class work read, can't be changed for one date in the app, only in the text | **Fold** into that same editor: one field more |
@@ -20,4 +20,4 @@ An idea stays if it passes three questions: does it come up every week or for mo
 | **Routines that follow a planned task** | A shower after the ride, when the ride is a task | A routine can follow an event, not a task | **Drop**, or make the ride an event |
 | **Branches: compare any two, merge several tasks, take a project** | Trying a what-if and keeping part of it | One task at a time, against the plan you have | **Wait** until branches are used more |
 
-**What is left, in order:** 1. calendar import. 2. one choice for the trip home on a day, which covers two of the ideas. 3. two small additions to editors that exist (cancel what falls outside a changed day; the kind of one class). 4. "Use Sunday" offered when something doesn't fit. The rest leaves the list, or waits.
+**What is left, in order:** 1. calendar import (built). 2. one choice for the trip home on a day, which covers two of the ideas. 3. two small additions to editors that exist (cancel what falls outside a changed day; the kind of one class). 4. "Use Sunday" offered when something doesn't fit. The rest leaves the list, or waits.

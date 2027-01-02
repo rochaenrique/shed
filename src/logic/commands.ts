@@ -467,6 +467,8 @@ export const COMMANDS: Command[] = [
   { id: "review-done", title: "Review: what was done", group: "Go to", keywords: sectionWords("done") },
   { id: "review-checklist", title: "Review: the checklist's streaks", group: "Go to", keywords: sectionWords("checklist") },
   { id: "review-next", title: "Review: coming up", group: "Go to", keywords: sectionWords("next") },
+  // another calendar's file (calendar-import.ts)
+  { id: "ics-in", title: "Import a calendar (.ics)…", group: "Do", keywords: "google outlook apple timetable university read file" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */
